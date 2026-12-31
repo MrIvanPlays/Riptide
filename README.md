@@ -56,3 +56,5 @@ Builds are numbered from the previous `build/b<number>` tag, and the number is t
 Our work, meaning the patches in `patches/` and the build files in this repository, is licensed under the [Apache License 2.0](LICENSE).
 
 BungeeCord itself is not covered by that. It stays under its own [license](https://github.com/SpigotMC/BungeeCord/blob/master/LICENSE), which is included in the built jar as `META-INF/LICENSE-BungeeCord`.
+
+The built jar also contains [crumple](https://github.com/PaperMC/crumple) by PaperMC, which handles compression and encryption. It is licensed under the [GNU General Public License v3.0 or later](https://www.gnu.org/licenses/gpl-3.0.html), and its source code is available at that link.
