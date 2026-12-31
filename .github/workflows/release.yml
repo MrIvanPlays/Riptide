@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  schedule:
+    # Saturdays; skipped when nothing changed since the last release
+    - cron: '0 6 * * 6'
+  # Manual runs always build and release
+  workflow_dispatch:
+
+# Two runs at once would pick the same build number
+concurrency:
+  group: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history and tags, for the build number and the changelog
+          fetch-depth: 0
+          submodules: true
+
+      - name: Determine build number
+        id: build
+        run: |
+          last=$(git tag --list 'build/b*' | sed 's|^build/b||' | grep -E '^[0-9]+$' | sort -n | tail -n 1 || true)
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          echo "number=$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ -n "$last" ] && [ "$(git rev-list --count "build/b$last..HEAD")" -eq 0 ]; then
+            echo "No commits since build $last, skipping this week" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v6
+        if: steps.build.outputs.release == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Apply patches
+        if: steps.build.outputs.release == 'true'
+        run: ./gradlew applyPatches
+
+      - name: Build and test
+        if: steps.build.outputs.release == 'true'
+        run: ./gradlew buildProxy -PbuildNumber=${{ steps.build.outputs.number }}
+
+      - name: Create release
+        if: steps.build.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.build.outputs.number }}
+          LAST: ${{ steps.build.outputs.last }}
+        run: |
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "## Changes"
+            changes=$(git log --reverse --pretty='* %h: %s' "${LAST:+build/b$LAST..}HEAD")
+            echo "${changes:-No changes since build $LAST.}"
+            echo
+            echo "Based on BungeeCord $(git -C BungeeCord log -1 --pretty='[%h](https://github.com/SpigotMC/BungeeCord/commit/%H)')"
+          } > "$notes"
+
+          gh release create "build/b$NUMBER" build/libs/Riptide.jar \
+            --target "$GITHUB_SHA" --title "Riptide build $NUMBER" --notes-file "$notes"

@@ -1,0 +1,1033 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Thu, 31 Dec 2026 20:30:07 +0200
+Subject: [PATCH] Rebrand to Riptide
+
+
+diff --git a/api/pom.xml b/api/pom.xml
+index 97172181c73ed34cd31e02aea6cd664827a75a59..64690211b20aa3552bb88e213735886c767521d7 100644
+--- a/api/pom.xml
++++ b/api/pom.xml
+@@ -4,48 +4,48 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-api</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-api</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-API</name>
++    <name>Riptide-API</name>
+     <description>API implemented by the Elastic Portal Suite</description>
+ 
+     <dependencies>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-chat</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-chat</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-config</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-config</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-dialog</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-dialog</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-event</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-event</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-protocol</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-protocol</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+@@ -55,8 +55,8 @@
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-maven-resolver</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-maven-resolver</artifactId>
+             <version>${project.version}</version>
+             <!-- not part of the API proper -->
+             <scope>provided</scope>
+diff --git a/bootstrap/pom.xml b/bootstrap/pom.xml
+index a9e58eaa6aa4d17af03930fdd0a0e4a54fdfcfe1..412d26a70007eaf408f55b58defdb9513d07222a 100644
+--- a/bootstrap/pom.xml
++++ b/bootstrap/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-bootstrap</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-bootstrap</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Bootstrap</name>
++    <name>Riptide-Bootstrap</name>
+     <description>Java loader for BungeeCord</description>
+ 
+     <properties>
+@@ -26,50 +26,50 @@
+ 
+     <dependencies>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-proxy</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-proxy</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-cmd-alert</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-cmd-alert</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-cmd-find</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-cmd-find</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-cmd-kick</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-cmd-kick</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-cmd-list</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-cmd-list</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-cmd-send</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-cmd-send</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-cmd-server</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-cmd-server</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-module-reconnect-yaml</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-module-reconnect-yaml</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+@@ -124,7 +124,7 @@
+                             <descriptors>
+                                 <descriptor>${project.basedir}/src/assembly/bootstrap.xml</descriptor>
+                             </descriptors>
+-                            <finalName>BungeeCord</finalName>
++                            <finalName>Riptide</finalName>
+                             <appendAssemblyId>false</appendAssemblyId>
+                         </configuration>
+                     </execution>
+diff --git a/bootstrap/src/assembly/bootstrap.xml b/bootstrap/src/assembly/bootstrap.xml
+index 4d97a146bd78929c9d6e052299413d068ddac268..e623091a40b8942a90a3670aa68dfab7669ca99e 100644
+--- a/bootstrap/src/assembly/bootstrap.xml
++++ b/bootstrap/src/assembly/bootstrap.xml
+@@ -35,7 +35,7 @@
+             <fileMode>0644</fileMode>
+             <directoryMode>0775</directoryMode>
+             <excludes>
+-                <exclude>${project.groupId}:bungeecord-module-*</exclude>
++                <exclude>${project.groupId}:riptide-module-*</exclude>
+             </excludes>
+             <outputDirectory>META-INF/libraries</outputDirectory>
+             <useProjectArtifact>false</useProjectArtifact>
+@@ -46,7 +46,7 @@
+             <fileMode>0644</fileMode>
+             <directoryMode>0775</directoryMode>
+             <includes>
+-                <include>${project.groupId}:bungeecord-module-*</include>
++                <include>${project.groupId}:riptide-module-*</include>
+             </includes>
+             <outputDirectory>META-INF/modules</outputDirectory>
+             <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
+diff --git a/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java b/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java
+index becc4fa0c0d8d10932a36bffe3744152fae69832..3eef10cea778e235f30c02cbd6882a605d2e951c 100644
+--- a/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java
++++ b/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java
+@@ -91,7 +91,7 @@ public class Bootstrap
+         for ( String line : resource2Lines( type + ".list" ) )
+         {
+             HashEntry hashEntry = HashEntry.fromString( line );
+-            if ( hashEntry.file.startsWith( "bungeecord-module-" ) )
++            if ( hashEntry.file.startsWith( "riptide-module-" ) )
+             {
+                 continue;
+             }
+diff --git a/chat/pom.xml b/chat/pom.xml
+index e7c09d49990d7d7e362fbe915c35bf8df5834321..c75063bc974ca2b08eb3dadc94f70ea8d905c743 100644
+--- a/chat/pom.xml
++++ b/chat/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-chat</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-chat</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Chat</name>
++    <name>Riptide-Chat</name>
+     <description>Minecraft JSON chat API intended for use with BungeeCord</description>
+ 
+     <dependencies>
+diff --git a/config/pom.xml b/config/pom.xml
+index 357d9f9bd00f3243b6ccab1576d791c3feca4b2f..3df0f8fd2fdc9591df5ad94d2d5631cb1e860d68 100644
+--- a/config/pom.xml
++++ b/config/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-config</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-config</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Config</name>
++    <name>Riptide-Config</name>
+     <description>Generic java configuration API intended for use with BungeeCord</description>
+ 
+     <dependencies>
+diff --git a/dialog/pom.xml b/dialog/pom.xml
+index 1ca140722023208f59aa8ade51b1a08b07f86198..a2a5045ea115e8bfb8919453b20c775ef2a72343 100644
+--- a/dialog/pom.xml
++++ b/dialog/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-dialog</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-dialog</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Dialog</name>
++    <name>Riptide-Dialog</name>
+     <description>Minecraft dialog API intended for use with BungeeCord</description>
+     <licenses>
+         <license>
+@@ -27,8 +27,8 @@
+ 
+     <dependencies>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-chat</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-chat</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+diff --git a/event/pom.xml b/event/pom.xml
+index 11ca800fdad7dc3581e19e26a904757b13b43470..45321b68578130c245df42249f031a4db43abc2d 100644
+--- a/event/pom.xml
++++ b/event/pom.xml
+@@ -4,17 +4,17 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-event</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-event</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Event</name>
++    <name>Riptide-Event</name>
+     <description>Generic java event dispatching API intended for use with BungeeCord</description>
+ </project>
+diff --git a/log/pom.xml b/log/pom.xml
+index 41d2f84ace6867ca118a99f5dbee652bd2f55855..9516cd9d4cd608b7584bb5d001d5fd8b16b9831f 100644
+--- a/log/pom.xml
++++ b/log/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-log</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-log</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Log</name>
++    <name>Riptide-Log</name>
+     <description>Simplistic and performant java.util.Logger based logger and console API designed for use with BungeeCord and Minecraft related applications.</description>
+ 
+     <dependencies>
+@@ -26,8 +26,8 @@
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-chat</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-chat</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+diff --git a/maven-resolver/pom.xml b/maven-resolver/pom.xml
+index ff1589109fa6c1880c1a97a8e74fa36a66c15d2c..82a4efc4dd80700de3319cc5940ac2824418f19b 100644
+--- a/maven-resolver/pom.xml
++++ b/maven-resolver/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-maven-resolver</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-maven-resolver</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Maven-Resolver</name>
++    <name>Riptide-Maven-Resolver</name>
+     <description>Combines maven-resolver artifacts to manage dependency versions and avoid split packages.</description>
+ 
+     <dependencies>
+diff --git a/module/cmd-alert/pom.xml b/module/cmd-alert/pom.xml
+index 3674265019bdd1fd5ac90c7fc730c8647f671fdc..b856373a720b7ca346e0932e28af4d6a1f3956f2 100644
+--- a/module/cmd-alert/pom.xml
++++ b/module/cmd-alert/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-cmd-alert</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-cmd-alert</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/module/cmd-find/pom.xml b/module/cmd-find/pom.xml
+index a2605082fbc38f299ddba29a5369b6eb8e4600a5..fb4783074ba41ca72298ff4d457f98ef55a66b43 100644
+--- a/module/cmd-find/pom.xml
++++ b/module/cmd-find/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-cmd-find</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-cmd-find</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/module/cmd-kick/pom.xml b/module/cmd-kick/pom.xml
+index 826e1e47237a2c88e5c77c7117d8d49378e02db2..a35878613767fb904b8384d2978b30ec0d8997e8 100644
+--- a/module/cmd-kick/pom.xml
++++ b/module/cmd-kick/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-cmd-kick</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-cmd-kick</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/module/cmd-list/pom.xml b/module/cmd-list/pom.xml
+index 1b022ccb1b2d2a5f4db752abe949b61c52d40d87..27b0ce822822f1801f59c79760129eed16af30ea 100644
+--- a/module/cmd-list/pom.xml
++++ b/module/cmd-list/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-cmd-list</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-cmd-list</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/module/cmd-send/pom.xml b/module/cmd-send/pom.xml
+index b407e7a420b93088485b45b455c3035e02c71c49..997c0501f938e87e3b84a83be6b6991172a57d28 100644
+--- a/module/cmd-send/pom.xml
++++ b/module/cmd-send/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-cmd-send</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-cmd-send</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/module/cmd-server/pom.xml b/module/cmd-server/pom.xml
+index d07a6baa48a1ba0e28ab0fec355fd20f9b000f49..881aee11ecde0b51f16397aa6d775a88deebb1ed 100644
+--- a/module/cmd-server/pom.xml
++++ b/module/cmd-server/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-cmd-server</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-cmd-server</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/module/pom.xml b/module/pom.xml
+index 9ae8c58e384e14cc7082ea55a92f0565a33dc724..4d1a234988ef36809f95f7951463bc09ffccddcc 100644
+--- a/module/pom.xml
++++ b/module/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>pom</packaging>
+ 
+-    <name>BungeeCord Modules</name>
++    <name>Riptide Modules</name>
+     <description>Parent project for all BungeeCord modules.</description>
+ 
+     <modules>
+@@ -37,8 +37,8 @@
+ 
+     <dependencies>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-api</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-api</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+diff --git a/module/reconnect-yaml/pom.xml b/module/reconnect-yaml/pom.xml
+index 3af355a890c980b500c0bec5d32bddc10719da41..e49b4096b816a56bc63b3af9df30491c1ff5c0aa 100644
+--- a/module/reconnect-yaml/pom.xml
++++ b/module/reconnect-yaml/pom.xml
+@@ -4,14 +4,14 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-module</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-module</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-module-reconnect-yaml</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-module-reconnect-yaml</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+diff --git a/native/pom.xml b/native/pom.xml
+index 84925d850b766fcff2107a80d0abcfdc92e3b62b..874fa3e285960a3c415fd5d8859bd63c301dcc4a 100644
+--- a/native/pom.xml
++++ b/native/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-native</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-native</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Native</name>
++    <name>Riptide-Native</name>
+     <description>Optional native code to speed up and enhance BungeeCord functionality.</description>
+ 
+     <dependencies>
+diff --git a/nbt/pom.xml b/nbt/pom.xml
+index afb805d1ee73677c60462135b4e7317cd4e8a65f..00dc7338f52af43420cb327e0e496b540c9580bb 100644
+--- a/nbt/pom.xml
++++ b/nbt/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-nbt</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-nbt</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-NBT</name>
++    <name>Riptide-NBT</name>
+     <description>Minimal implementation of NBT for use in BungeeCord</description>
+     <licenses>
+         <license>
+diff --git a/pom.xml b/pom.xml
+index 834596c1e2d24e048c65b57232d29dd027956091..3c2cd1b8618beab235503b9abca1ebd1a8b725c6 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -3,12 +3,12 @@
+          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+     <modelVersion>4.0.0</modelVersion>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-parent</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-parent</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>pom</packaging>
+ 
+-    <name>BungeeCord-Parent</name>
++    <name>Riptide-Parent</name>
+     <description>Parent project for all BungeeCord modules.</description>
+     <url>https://github.com/SpigotMC/BungeeCord</url>
+     <inceptionYear>2012</inceptionYear>
+diff --git a/protocol/pom.xml b/protocol/pom.xml
+index 49f53f75ff4c3d7b1db3173165016563709c1790..1b82149b634d0f82467a61a9d4420b8733c40529 100644
+--- a/protocol/pom.xml
++++ b/protocol/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-protocol</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-protocol</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Protocol</name>
++    <name>Riptide-Protocol</name>
+     <description>Minimal implementation of the Minecraft protocol for use in BungeeCord</description>
+ 
+     <dependencies>
+@@ -26,14 +26,14 @@
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-serializer</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-serializer</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-nbt</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-nbt</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+diff --git a/proxy/pom.xml b/proxy/pom.xml
+index 9fe6f3b88f9429140686f029ab270137d0bda2b7..2769d8b4e66a9252fa16b309a6862bd41ca9594c 100644
+--- a/proxy/pom.xml
++++ b/proxy/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-proxy</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-proxy</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Proxy</name>
++    <name>Riptide-Proxy</name>
+     <description>Proxy component of the Elastic Portal Suite</description>
+ 
+     <properties>
+@@ -65,38 +65,38 @@
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-api</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-api</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-log</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-log</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-native</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-native</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-protocol</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-protocol</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-query</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-query</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-slf4j</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-slf4j</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+@@ -114,8 +114,8 @@
+         </dependency>
+         <!-- add back in as not exposed by the API -->
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-maven-resolver</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-maven-resolver</artifactId>
+             <version>${project.version}</version>
+             <scope>runtime</scope>
+         </dependency>
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
+index efcf21f41894abc24003474696f299f7b398b9ec..86ad555ad8ad783252fa0503985e6ac1de431347 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
+@@ -183,7 +183,7 @@ public class BungeeCord extends ProxyServer
+     public BungeeCord() throws IOException
+     {
+         // Java uses ! to indicate a resource inside of a jar/zip/other container. Running Bungee from within a directory that has a ! will cause this to muck up.
+-        Preconditions.checkState( new File( "." ).getAbsolutePath().indexOf( '!' ) == -1, "Cannot use BungeeCord in directory with ! in path." );
++        Preconditions.checkState( new File( "." ).getAbsolutePath().indexOf( '!' ) == -1, "Cannot use Riptide in directory with ! in path." );
+ 
+         reloadMessages();
+ 
+@@ -530,7 +530,7 @@ public class BungeeCord extends ProxyServer
+     @Override
+     public String getName()
+     {
+-        return "BungeeCord";
++        return "Riptide";
+     }
+ 
+     @Override
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java b/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
+index 6fbfc9d45539c691424cb5091f3474f0687c0fea..6f8383c8b76b26c3223a0d002f2370099b3b4524 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
+@@ -56,7 +56,7 @@ public class BungeeCordLauncher
+             if ( buildDate.before( deadline.getTime() ) )
+             {
+                 System.err.println( "*** Warning, this build is outdated ***" );
+-                System.err.println( "*** Please download a new build from https://www.spigotmc.org/go/bungeecord-dl ***" );
++                System.err.println( "*** Please update to a newer Riptide build ***" );
+                 System.err.println( "*** You will get NO support regarding this build ***" );
+                 System.err.println( "*** Server will start in 10 seconds ***" );
+                 Thread.sleep( TimeUnit.SECONDS.toMillis( 10 ) );
+@@ -65,7 +65,7 @@ public class BungeeCordLauncher
+ 
+         BungeeCord bungee = new BungeeCord();
+         ProxyServer.setInstance( bungee );
+-        bungee.getLogger().info( "Enabled BungeeCord version " + bungee.getVersion() );
++        bungee.getLogger().info( "Enabled Riptide version " + bungee.getVersion() );
+         bungee.start();
+ 
+         if ( !options.has( "noconsole" ) )
+diff --git a/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java b/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java
+index 13de9597dc37652ff31d4e5d5be340f91e703f39..9594220924cba954d81929fd24a0549baa8eebf7 100644
+--- a/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java
++++ b/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java
+@@ -16,6 +16,6 @@ public class CommandBungee extends Command
+     @Override
+     public void execute(CommandSender sender, String[] args)
+     {
+-        sender.sendMessage( ChatColor.BLUE + "This server is running BungeeCord version " + ProxyServer.getInstance().getVersion() + " by md_5." );
++        sender.sendMessage( ChatColor.BLUE + "This server is running Riptide version " + ProxyServer.getInstance().getVersion() + ", based on BungeeCord by md_5." );
+     }
+ }
+diff --git a/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java b/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java
+index efe048c9b7834dd80526a036d673cb0f7d953ff5..0b3ac73b62118add5f6ad4dc1987745c22635582 100644
+--- a/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java
++++ b/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java
+@@ -23,7 +23,7 @@ public class CommandReload extends Command
+         BungeeCord.getInstance().startListeners();
+         BungeeCord.getInstance().getPluginManager().callEvent( new ProxyReloadEvent( sender ) );
+ 
+-        sender.sendMessage( ChatColor.BOLD.toString() + ChatColor.RED.toString() + "BungeeCord has been reloaded."
+-                + " This is NOT advisable and you will not be supported with any issues that arise! Please restart BungeeCord ASAP." );
++        sender.sendMessage( ChatColor.BOLD.toString() + ChatColor.RED.toString() + "Riptide has been reloaded."
++                + " This is NOT advisable and you will not be supported with any issues that arise! Please restart Riptide ASAP." );
+     }
+ }
+diff --git a/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java b/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java
+index 65d782f7bc89bfd394f6cfad3d4ac1104a3d5064..0f405d4a5e132b4b8033ad9ce5330438368b8b1a 100644
+--- a/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java
++++ b/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java
+@@ -217,7 +217,7 @@ public class YamlConfig implements ConfigurationAdapter
+             Map<String, Object> val = entry.getValue();
+             String name = entry.getKey();
+             String addr = get( "address", "localhost:25565", val );
+-            String motd = ChatColor.translateAlternateColorCodes( '&', get( "motd", "&1Just another BungeeCord - Forced Host", val ) );
++            String motd = ChatColor.translateAlternateColorCodes( '&', get( "motd", "&1Just another Riptide - Forced Host", val ) );
+             boolean restricted = get( "restricted", false, val );
+             SocketAddress address = Util.getAddr( addr );
+             ServerInfo info = ProxyServer.getInstance().constructServerInfo( name, address, motd, restricted );
+diff --git a/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java b/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java
+index 7c739aec462d2f2ac682c59273f2c26cefe99ca8..69d64b1b32f689289dcd730c4d82521b2741aabd 100644
+--- a/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java
++++ b/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java
+@@ -18,7 +18,7 @@ public class BootstrapModuleSource implements ModuleSource
+     {
+         ProxyServer.getInstance().getLogger().info( "Attempting to extract module " + module.getName() );
+ 
+-        String modulePath = "META-INF/modules/bungeecord-module-" + module.getName().replace( '_', '-' ) + ".jar";
++        String modulePath = "META-INF/modules/riptide-module-" + module.getName().replace( '_', '-' ) + ".jar";
+         boolean success = tryGet( getClass().getClassLoader(), modulePath, module.getFile() );
+ 
+         if ( !success )
+diff --git a/query/pom.xml b/query/pom.xml
+index 5e592889b44c9feb7b9f4dcdc6f526be103e57c4..6e5475ec186ac635dc7e85abb6fb66aa259f1d27 100644
+--- a/query/pom.xml
++++ b/query/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-query</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-query</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Query</name>
++    <name>Riptide-Query</name>
+     <description>Minecraft query implementation based on the BungeeCord API.</description>
+ 
+     <dependencies>
+@@ -25,8 +25,8 @@
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+-            <groupId>net.md-5</groupId>
+-            <artifactId>bungeecord-api</artifactId>
++            <groupId>com.mrivanplays</groupId>
++            <artifactId>riptide-api</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+diff --git a/serializer/pom.xml b/serializer/pom.xml
+index d36941a1ecc54f0c702edf506eede203ab4aa1ff..5f8f112e2bff7c82db861bed6811486acaade97d 100644
+--- a/serializer/pom.xml
++++ b/serializer/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-serializer</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-serializer</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-Serializer</name>
++    <name>Riptide-Serializer</name>
+     <description>Minecraft JSON serializer intended for use with BungeeCord</description>
+ 
+     <dependencies>
+@@ -27,13 +27,13 @@
+         </dependency>
+         <dependency>
+             <groupId>${project.groupId}</groupId>
+-            <artifactId>bungeecord-chat</artifactId>
++            <artifactId>riptide-chat</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+         <dependency>
+             <groupId>${project.groupId}</groupId>
+-            <artifactId>bungeecord-dialog</artifactId>
++            <artifactId>riptide-dialog</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
+diff --git a/slf4j/pom.xml b/slf4j/pom.xml
+index be5e35da9914ee1a280d548d74ce89a69837cdca..38c1f1d59075e9ce93f463760c30b15975a99ad9 100644
+--- a/slf4j/pom.xml
++++ b/slf4j/pom.xml
+@@ -4,18 +4,18 @@
+     <modelVersion>4.0.0</modelVersion>
+ 
+     <parent>
+-        <groupId>net.md-5</groupId>
+-        <artifactId>bungeecord-parent</artifactId>
++        <groupId>com.mrivanplays</groupId>
++        <artifactId>riptide-parent</artifactId>
+         <version>26.1-R0.1-SNAPSHOT</version>
+         <relativePath>../pom.xml</relativePath>
+     </parent>
+ 
+-    <groupId>net.md-5</groupId>
+-    <artifactId>bungeecord-slf4j</artifactId>
++    <groupId>com.mrivanplays</groupId>
++    <artifactId>riptide-slf4j</artifactId>
+     <version>26.1-R0.1-SNAPSHOT</version>
+     <packaging>jar</packaging>
+ 
+-    <name>BungeeCord-SLF4J</name>
++    <name>Riptide-SLF4J</name>
+     <description>Wrapper over SLF4J for BungeeCord purposes.</description>
+ 
+     <properties>

@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Thu, 31 Dec 2026 20:30:08 +0200
+Subject: [PATCH] Include BungeeCord license in jar
+
+
+diff --git a/bootstrap/src/assembly/bootstrap.xml b/bootstrap/src/assembly/bootstrap.xml
+index e623091a40b8942a90a3670aa68dfab7669ca99e..6807d93c0569e7e3712ddfc1f9b642911fede83e 100644
+--- a/bootstrap/src/assembly/bootstrap.xml
++++ b/bootstrap/src/assembly/bootstrap.xml
+@@ -17,6 +17,13 @@
+             <outputDirectory>META-INF</outputDirectory>
+             <source>${project.build.directory}/dependencies-checksums.sha</source>
+         </file>
++        <!-- Riptide: the BungeeCord license requires its notice to ship with binaries -->
++        <file>
++            <fileMode>0644</fileMode>
++            <destName>LICENSE-BungeeCord</destName>
++            <outputDirectory>META-INF</outputDirectory>
++            <source>${project.basedir}/../LICENSE</source>
++        </file>
+     </files>
+ 
+     <fileSets>

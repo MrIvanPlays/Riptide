@@ -1,0 +1,58 @@
+# Riptide
+
+A patch-based fork of [BungeeCord](https://github.com/SpigotMC/BungeeCord). This repository holds only our patches and a pinned upstream commit; the patched source is generated.
+
+| Path | Contents |
+|---|---|
+| `BungeeCord/` | Upstream submodule. Never edit it. |
+| `patches/` | The fork itself, one patch per commit. |
+| `Riptide-Proxy/` | Generated, patched source. Edit here. Not committed. |
+
+## Building
+
+Requires Git, Maven 3.7+ and JDK 17 or newer (`mvn` on the `PATH`). On Windows use `.\gradlew`.
+
+```
+./gradlew applyPatches
+./gradlew buildProxy
+```
+
+The jar ends up in `build/libs/Riptide.jar`.
+
+## Making a change
+
+1. Run `./gradlew applyPatches`.
+2. Edit and **commit** inside `Riptide-Proxy/`. Each commit becomes one patch.
+3. Run `./gradlew rebuildPatches`.
+4. Commit the changes in `patches/` to this repository.
+
+### Editing an existing patch
+
+1. Run `./gradlew editPatch --patch=2` (the number in the patch's file name; leave out `--patch` to list them).
+2. Edit the files in `Riptide-Proxy/`. There is no need to commit.
+3. Run `./gradlew finishEdit`. It updates that patch, reapplies the later ones and saves `patches/`.
+
+If a later patch conflicts with the edit, fix the files and run `finishEdit` again. To cancel, run `git rebase --abort` inside `Riptide-Proxy/`.
+
+### Unsaved work
+
+`applyPatches` refuses to run if it would discard uncommitted or unsaved work. Add `-Pforce` to discard it.
+
+## Updating BungeeCord
+
+1. Run `./gradlew updateUpstream`, then `./gradlew applyPatches`.
+2. If a patch conflicts, fix it inside `Riptide-Proxy/`, `git add` the files and run `git am --continue`.
+3. Run `./gradlew rebuildPatches` and `./gradlew buildProxy`.
+4. Commit `BungeeCord` and `patches/` together.
+
+## Releases
+
+The [Release workflow](.github/workflows/release.yml) runs every Saturday at 06:00 UTC and publishes `Riptide.jar` if there are new commits since the last release. To build right away, even without changes, run it by hand: **Actions → Release → Run workflow**.
+
+Builds are numbered from the previous `build/b<number>` tag, and the number is the last part of the proxy's version. Local builds show `unknown` unless you pass `-PbuildNumber=<number>` to `buildProxy`.
+
+## License
+
+Our work, meaning the patches in `patches/` and the build files in this repository, is licensed under the [Apache License 2.0](LICENSE).
+
+BungeeCord itself is not covered by that. It stays under its own [license](https://github.com/SpigotMC/BungeeCord/blob/master/LICENSE), which is included in the built jar as `META-INF/LICENSE-BungeeCord`.
