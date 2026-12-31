@@ -188,7 +188,7 @@ index a9e58eaa6aa4d17af03930fdd0a0e4a54fdfcfe1..412d26a70007eaf408f55b58defdb951
                          </configuration>
                      </execution>
 diff --git a/bootstrap/src/assembly/bootstrap.xml b/bootstrap/src/assembly/bootstrap.xml
-index 4d97a146bd78929c9d6e052299413d068ddac268..e623091a40b8942a90a3670aa68dfab7669ca99e 100644
+index 4d97a146bd78929c9d6e052299413d068ddac268..5b2ba1f49a42032cbaed63bdd7d8f3d465f53903 100644
 --- a/bootstrap/src/assembly/bootstrap.xml
 +++ b/bootstrap/src/assembly/bootstrap.xml
 @@ -35,7 +35,7 @@
@@ -196,7 +196,7 @@ index 4d97a146bd78929c9d6e052299413d068ddac268..e623091a40b8942a90a3670aa68dfab7
              <directoryMode>0775</directoryMode>
              <excludes>
 -                <exclude>${project.groupId}:bungeecord-module-*</exclude>
-+                <exclude>${project.groupId}:riptide-module-*</exclude>
++                <exclude>${project.groupId}:riptide-module-*</exclude> <!-- Riptide - rebrand -->
              </excludes>
              <outputDirectory>META-INF/libraries</outputDirectory>
              <useProjectArtifact>false</useProjectArtifact>
@@ -205,12 +205,12 @@ index 4d97a146bd78929c9d6e052299413d068ddac268..e623091a40b8942a90a3670aa68dfab7
              <directoryMode>0775</directoryMode>
              <includes>
 -                <include>${project.groupId}:bungeecord-module-*</include>
-+                <include>${project.groupId}:riptide-module-*</include>
++                <include>${project.groupId}:riptide-module-*</include> <!-- Riptide - rebrand -->
              </includes>
              <outputDirectory>META-INF/modules</outputDirectory>
              <outputFileNameMapping>${artifact.artifactId}.${artifact.extension}</outputFileNameMapping>
 diff --git a/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java b/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java
-index becc4fa0c0d8d10932a36bffe3744152fae69832..3eef10cea778e235f30c02cbd6882a605d2e951c 100644
+index becc4fa0c0d8d10932a36bffe3744152fae69832..7ca6d69360c76f1a30bda62c08e8e9c6d1c90b98 100644
 --- a/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java
 +++ b/bootstrap/src/main/java/net/md_5/bungee/Bootstrap.java
 @@ -91,7 +91,7 @@ public class Bootstrap
@@ -218,7 +218,7 @@ index becc4fa0c0d8d10932a36bffe3744152fae69832..3eef10cea778e235f30c02cbd6882a60
          {
              HashEntry hashEntry = HashEntry.fromString( line );
 -            if ( hashEntry.file.startsWith( "bungeecord-module-" ) )
-+            if ( hashEntry.file.startsWith( "riptide-module-" ) )
++            if ( hashEntry.file.startsWith( "riptide-module-" ) ) // Riptide - rebrand
              {
                  continue;
              }
@@ -825,7 +825,7 @@ index 9fe6f3b88f9429140686f029ab270137d0bda2b7..2769d8b4e66a9252fa16b309a6862bd4
              <scope>runtime</scope>
          </dependency>
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-index efcf21f41894abc24003474696f299f7b398b9ec..86ad555ad8ad783252fa0503985e6ac1de431347 100644
+index efcf21f41894abc24003474696f299f7b398b9ec..96e17fda33492a1f92c67daadf0c236690c31b61 100644
 --- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 +++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 @@ -183,7 +183,7 @@ public class BungeeCord extends ProxyServer
@@ -833,7 +833,7 @@ index efcf21f41894abc24003474696f299f7b398b9ec..86ad555ad8ad783252fa0503985e6ac1
      {
          // Java uses ! to indicate a resource inside of a jar/zip/other container. Running Bungee from within a directory that has a ! will cause this to muck up.
 -        Preconditions.checkState( new File( "." ).getAbsolutePath().indexOf( '!' ) == -1, "Cannot use BungeeCord in directory with ! in path." );
-+        Preconditions.checkState( new File( "." ).getAbsolutePath().indexOf( '!' ) == -1, "Cannot use Riptide in directory with ! in path." );
++        Preconditions.checkState( new File( "." ).getAbsolutePath().indexOf( '!' ) == -1, "Cannot use Riptide in directory with ! in path." ); // Riptide - rebrand
  
          reloadMessages();
  
@@ -842,12 +842,12 @@ index efcf21f41894abc24003474696f299f7b398b9ec..86ad555ad8ad783252fa0503985e6ac1
      public String getName()
      {
 -        return "BungeeCord";
-+        return "Riptide";
++        return "Riptide"; // Riptide - rebrand
      }
  
      @Override
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java b/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
-index 6fbfc9d45539c691424cb5091f3474f0687c0fea..6f8383c8b76b26c3223a0d002f2370099b3b4524 100644
+index 6fbfc9d45539c691424cb5091f3474f0687c0fea..bef19c4278b1c1ce18372e88b87be7ea92b34844 100644
 --- a/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
 +++ b/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
 @@ -56,7 +56,7 @@ public class BungeeCordLauncher
@@ -855,7 +855,7 @@ index 6fbfc9d45539c691424cb5091f3474f0687c0fea..6f8383c8b76b26c3223a0d002f237009
              {
                  System.err.println( "*** Warning, this build is outdated ***" );
 -                System.err.println( "*** Please download a new build from https://www.spigotmc.org/go/bungeecord-dl ***" );
-+                System.err.println( "*** Please update to a newer Riptide build ***" );
++                System.err.println( "*** Please update to a newer Riptide build ***" ); // Riptide - rebrand
                  System.err.println( "*** You will get NO support regarding this build ***" );
                  System.err.println( "*** Server will start in 10 seconds ***" );
                  Thread.sleep( TimeUnit.SECONDS.toMillis( 10 ) );
@@ -864,12 +864,12 @@ index 6fbfc9d45539c691424cb5091f3474f0687c0fea..6f8383c8b76b26c3223a0d002f237009
          BungeeCord bungee = new BungeeCord();
          ProxyServer.setInstance( bungee );
 -        bungee.getLogger().info( "Enabled BungeeCord version " + bungee.getVersion() );
-+        bungee.getLogger().info( "Enabled Riptide version " + bungee.getVersion() );
++        bungee.getLogger().info( "Enabled Riptide version " + bungee.getVersion() ); // Riptide - rebrand
          bungee.start();
  
          if ( !options.has( "noconsole" ) )
 diff --git a/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java b/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java
-index 13de9597dc37652ff31d4e5d5be340f91e703f39..9594220924cba954d81929fd24a0549baa8eebf7 100644
+index 13de9597dc37652ff31d4e5d5be340f91e703f39..dc7f86257edc14d14a842afa063910c9799f2a4e 100644
 --- a/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java
 +++ b/proxy/src/main/java/net/md_5/bungee/command/CommandBungee.java
 @@ -16,6 +16,6 @@ public class CommandBungee extends Command
@@ -877,25 +877,27 @@ index 13de9597dc37652ff31d4e5d5be340f91e703f39..9594220924cba954d81929fd24a0549b
      public void execute(CommandSender sender, String[] args)
      {
 -        sender.sendMessage( ChatColor.BLUE + "This server is running BungeeCord version " + ProxyServer.getInstance().getVersion() + " by md_5." );
-+        sender.sendMessage( ChatColor.BLUE + "This server is running Riptide version " + ProxyServer.getInstance().getVersion() + ", based on BungeeCord by md_5." );
++        sender.sendMessage( ChatColor.BLUE + "This server is running Riptide version " + ProxyServer.getInstance().getVersion() + ", based on BungeeCord by md_5." ); // Riptide - rebrand
      }
  }
 diff --git a/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java b/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java
-index efe048c9b7834dd80526a036d673cb0f7d953ff5..0b3ac73b62118add5f6ad4dc1987745c22635582 100644
+index efe048c9b7834dd80526a036d673cb0f7d953ff5..645c3dfc76a0465c8719cffb47951dddc2ccc4ac 100644
 --- a/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java
 +++ b/proxy/src/main/java/net/md_5/bungee/command/CommandReload.java
-@@ -23,7 +23,7 @@ public class CommandReload extends Command
+@@ -23,7 +23,9 @@ public class CommandReload extends Command
          BungeeCord.getInstance().startListeners();
          BungeeCord.getInstance().getPluginManager().callEvent( new ProxyReloadEvent( sender ) );
  
 -        sender.sendMessage( ChatColor.BOLD.toString() + ChatColor.RED.toString() + "BungeeCord has been reloaded."
 -                + " This is NOT advisable and you will not be supported with any issues that arise! Please restart BungeeCord ASAP." );
++        // Riptide start - rebrand
 +        sender.sendMessage( ChatColor.BOLD.toString() + ChatColor.RED.toString() + "Riptide has been reloaded."
 +                + " This is NOT advisable and you will not be supported with any issues that arise! Please restart Riptide ASAP." );
++        // Riptide end
      }
  }
 diff --git a/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java b/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java
-index 65d782f7bc89bfd394f6cfad3d4ac1104a3d5064..0f405d4a5e132b4b8033ad9ce5330438368b8b1a 100644
+index 65d782f7bc89bfd394f6cfad3d4ac1104a3d5064..4e0481e6380667af93770df7e4e030e1a5b5ba37 100644
 --- a/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java
 +++ b/proxy/src/main/java/net/md_5/bungee/conf/YamlConfig.java
 @@ -217,7 +217,7 @@ public class YamlConfig implements ConfigurationAdapter
@@ -903,12 +905,12 @@ index 65d782f7bc89bfd394f6cfad3d4ac1104a3d5064..0f405d4a5e132b4b8033ad9ce5330438
              String name = entry.getKey();
              String addr = get( "address", "localhost:25565", val );
 -            String motd = ChatColor.translateAlternateColorCodes( '&', get( "motd", "&1Just another BungeeCord - Forced Host", val ) );
-+            String motd = ChatColor.translateAlternateColorCodes( '&', get( "motd", "&1Just another Riptide - Forced Host", val ) );
++            String motd = ChatColor.translateAlternateColorCodes( '&', get( "motd", "&1Just another Riptide - Forced Host", val ) ); // Riptide - rebrand
              boolean restricted = get( "restricted", false, val );
              SocketAddress address = Util.getAddr( addr );
              ServerInfo info = ProxyServer.getInstance().constructServerInfo( name, address, motd, restricted );
 diff --git a/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java b/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java
-index 7c739aec462d2f2ac682c59273f2c26cefe99ca8..69d64b1b32f689289dcd730c4d82521b2741aabd 100644
+index 7c739aec462d2f2ac682c59273f2c26cefe99ca8..435f4be531537b8240bc3e643eafd000d2d242e4 100644
 --- a/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java
 +++ b/proxy/src/main/java/net/md_5/bungee/module/BootstrapModuleSource.java
 @@ -18,7 +18,7 @@ public class BootstrapModuleSource implements ModuleSource
@@ -916,7 +918,7 @@ index 7c739aec462d2f2ac682c59273f2c26cefe99ca8..69d64b1b32f689289dcd730c4d82521b
          ProxyServer.getInstance().getLogger().info( "Attempting to extract module " + module.getName() );
  
 -        String modulePath = "META-INF/modules/bungeecord-module-" + module.getName().replace( '_', '-' ) + ".jar";
-+        String modulePath = "META-INF/modules/riptide-module-" + module.getName().replace( '_', '-' ) + ".jar";
++        String modulePath = "META-INF/modules/riptide-module-" + module.getName().replace( '_', '-' ) + ".jar"; // Riptide - rebrand
          boolean success = tryGet( getClass().getClassLoader(), modulePath, module.getFile() );
  
          if ( !success )

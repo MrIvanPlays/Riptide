@@ -1,0 +1,916 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Thu, 31 Dec 2026 22:02:59 +0200
+Subject: [PATCH] Use crumple for compression and encryption
+
+
+diff --git a/pom.xml b/pom.xml
+index 3c2cd1b8618beab235503b9abca1ebd1a8b725c6..88c3f97e5622db507acdc44ba8a5d68ae9e69bd3 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -264,6 +264,11 @@
+                                 <requireExplicitDependencyScope/>
+                                 <enforceBytecodeVersion>
+                                     <maxJdkVersion>17</maxJdkVersion>
++                                    <!-- Riptide start - use crumple, which needs Java 25 (checked by BungeeCordLauncher) -->
++                                    <excludes>
++                                        <exclude>io.papermc.crumple:crumple</exclude>
++                                    </excludes>
++                                    <!-- Riptide end -->
+                                     <ignoreClasses>
+                                         <ignoreClass>org.jline.terminal.impl.ffm.*</ignoreClass>
+                                     </ignoreClasses>
+diff --git a/proxy/pom.xml b/proxy/pom.xml
+index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..c44a9fe70e55c24433d6390f9cc4c667dfd973d1 100644
+--- a/proxy/pom.xml
++++ b/proxy/pom.xml
+@@ -24,6 +24,15 @@
+         <maven.javadoc.skip>true</maven.javadoc.skip>
+     </properties>
+ 
++    <!-- Riptide start - use crumple -->
++    <repositories>
++        <repository>
++            <id>papermc</id>
++            <url>https://repo.papermc.io/repository/maven-public/</url>
++        </repository>
++    </repositories>
++    <!-- Riptide end -->
++
+     <dependencies>
+         <dependency>
+             <groupId>io.netty</groupId>
+@@ -82,6 +91,14 @@
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
++        <!-- Riptide start - use crumple -->
++        <dependency>
++            <groupId>io.papermc.crumple</groupId>
++            <artifactId>crumple</artifactId>
++            <version>1.0.0</version>
++            <scope>compile</scope>
++        </dependency>
++        <!-- Riptide end -->
+         <dependency>
+             <groupId>com.mrivanplays</groupId>
+             <artifactId>riptide-protocol</artifactId>
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/CrumpleBungeeCipher.java b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleBungeeCipher.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..5b04f5da51e7d6398f8076a6697926609614759c
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleBungeeCipher.java
+@@ -0,0 +1,113 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.channel.ChannelHandlerContext;
++import io.papermc.crumple.CrumpleBuffers;
++import io.papermc.crumple.encryption.CrumpleCipher;
++import io.papermc.crumple.encryption.CrumpleCipherFactory;
++import java.security.GeneralSecurityException;
++import javax.crypto.SecretKey;
++import javax.crypto.spec.IvParameterSpec;
++import net.md_5.bungee.jni.cipher.BungeeCipher;
++
++/**
++ * Lets BungeeCord use the ciphers of crumple.
++ */
++public final class CrumpleBungeeCipher implements BungeeCipher
++{
++
++    private CrumpleCipher cipher;
++
++    @Override
++    public void init(boolean forEncryption, SecretKey key) throws GeneralSecurityException
++    {
++        init( forEncryption, key, new IvParameterSpec( key.getEncoded() ) );
++    }
++
++    @Override
++    public void init(boolean forEncryption, SecretKey key, IvParameterSpec iv) throws GeneralSecurityException
++    {
++        free();
++        CrumpleCipherFactory factory = CrumpleNatives.LOADED.cipher().factory();
++        cipher = forEncryption ? factory.forEncryption( key, iv.getIV() ) : factory.forDecryption( key, iv.getIV() );
++    }
++
++    @Override
++    public void free()
++    {
++        if ( cipher != null )
++        {
++            cipher.close();
++            cipher = null;
++        }
++    }
++
++    @Override
++    public void cipher(ByteBuf in, ByteBuf out)
++    {
++        int length = in.readableBytes();
++        if ( CrumpleNatives.LOADED.cipher().isNative() && out.hasMemoryAddress() )
++        {
++            int start = out.writerIndex();
++            out.writeBytes( in );
++            cipher.process( out.slice( start, length ) );
++            return;
++        }
++
++        ByteBuf buf = CrumpleBuffers.preferredBuffer( out.alloc(), cipher, length );
++        try
++        {
++            buf.writeBytes( in );
++            cipher.process( buf );
++            out.writeBytes( buf );
++        } finally
++        {
++            buf.release();
++        }
++    }
++
++    /**
++     * Processes the buffer in place if possible, so it must not be used by
++     * anything else.
++     */
++    @Override
++    public ByteBuf cipher(ChannelHandlerContext ctx, ByteBuf in)
++    {
++        ByteBuf buf = CrumpleBuffers.ensureCompatible( ctx.alloc(), cipher, in );
++        boolean success = false;
++        try
++        {
++            cipher.process( buf );
++            success = true;
++            return buf;
++        } finally
++        {
++            if ( !success )
++            {
++                buf.release();
++            }
++        }
++    }
++
++    @Override
++    public boolean allowComposite()
++    {
++        // The native cipher needs a single memory address
++        return !CrumpleNatives.LOADED.cipher().isNative();
++    }
++}
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/CrumpleCompression.java b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleCompression.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2e78ba63a
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleCompression.java
+@@ -0,0 +1,118 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide;
++
++import io.netty.buffer.ByteBuf;
++import io.netty.util.concurrent.FastThreadLocal;
++import io.papermc.crumple.CrumpleBuffers;
++import io.papermc.crumple.compression.CrumpleCompressor;
++import java.util.zip.DataFormatException;
++
++/**
++ * Compresses and decompresses packets with crumple.
++ * <br>
++ * Packets are compressed independently of each other, so all connections of an
++ * event loop thread share one compressor instead of each holding native memory.
++ */
++public final class CrumpleCompression
++{
++
++    private static final FastThreadLocal<CrumpleCompressor> COMPRESSOR = new FastThreadLocal<>()
++    {
++        @Override
++        protected CrumpleCompressor initialValue()
++        {
++            return CrumpleNatives.LOADED.compress().factory().create( -1 );
++        }
++
++        @Override
++        protected void onRemoval(CrumpleCompressor compressor)
++        {
++            compressor.close();
++        }
++    };
++
++    private CrumpleCompression()
++    {
++    }
++
++    /**
++     * Compresses all of in.
++     *
++     * @param in the data to compress
++     * @param out a direct buffer to append the compressed data to
++     */
++    public static void deflate(ByteBuf in, ByteBuf out)
++    {
++        if ( CrumpleNatives.LOADED.compress().isNative() )
++        {
++            // libdeflate starts over if the output does not fit, so make enough space for incompressible data
++            out.ensureWritable( in.readableBytes() + 64 );
++        }
++
++        CrumpleCompressor compressor = COMPRESSOR.get();
++        ByteBuf compatible = ensureCompatible( compressor, in, out );
++        boolean success = false;
++        try
++        {
++            compressor.deflate( compatible, out );
++            success = true;
++        } catch ( DataFormatException ex )
++        {
++            throw new IllegalStateException( "Could not compress packet", ex );
++        } finally
++        {
++            compatible.release();
++            if ( !success )
++            {
++                // The Java compressor keeps its state on errors, which would break the next packet
++                COMPRESSOR.remove();
++            }
++        }
++    }
++
++    /**
++     * Decompresses all of in, filling the writable bytes of out.
++     *
++     * @param in the data to decompress
++     * @param out a direct buffer which has exactly the uncompressed size left.
++     * If the data turns out to be smaller it may not be filled, which the
++     * caller has to check
++     * @throws DataFormatException if the data is malformed or too large
++     */
++    public static void inflate(ByteBuf in, ByteBuf out) throws DataFormatException
++    {
++        CrumpleCompressor compressor = COMPRESSOR.get();
++        ByteBuf compatible = ensureCompatible( compressor, in, out );
++        try
++        {
++            compressor.inflate( compatible, out, out.writableBytes() );
++        } finally
++        {
++            compatible.release();
++        }
++    }
++
++    private static ByteBuf ensureCompatible(CrumpleCompressor compressor, ByteBuf in, ByteBuf out)
++    {
++        // The Java compressor rejects buffers made of multiple parts, but crumple does not copy them for it
++        if ( in.nioBufferCount() == 1 )
++        {
++            return CrumpleBuffers.ensureCompatible( out.alloc(), compressor, in );
++        }
++        return CrumpleBuffers.preferredBuffer( out.alloc(), compressor, in.readableBytes() ).writeBytes( in );
++    }
++}
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..6810b7f7becbe8125c38d7ac3e531482fa11d20a
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java
+@@ -0,0 +1,53 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide;
++
++import io.papermc.crumple.Crumple;
++import io.papermc.crumple.CrumpleLoadFailure;
++import io.papermc.crumple.CrumpleLoadResult;
++import io.papermc.crumple.CrumpleOptions;
++import java.util.logging.Level;
++import java.util.logging.Logger;
++
++/**
++ * Loads crumple once, on first use.
++ */
++public final class CrumpleNatives
++{
++
++    static final CrumpleLoadResult LOADED = Crumple.load( CrumpleOptions.defaults().withNativesEnabled( !Boolean.getBoolean( "net.md_5.bungee.native.disable" ) ) );
++
++    private CrumpleNatives()
++    {
++    }
++
++    public static void logLoaded(Logger logger)
++    {
++        // The two features load separately, so one can be native while the other falls back to Java
++        logger.log( Level.INFO, "Using {0} compression and {1} encryption (crumple)", new Object[]
++        {
++            LOADED.compress().name(), LOADED.cipher().name()
++        } );
++
++        if ( !LOADED.compress().isNative() || !LOADED.cipher().isNative() )
++        {
++            for ( CrumpleLoadFailure failure : LOADED.failures() )
++            {
++                logger.log( Level.WARNING, "Could not load native {0}", failure );
++            }
++        }
++    }
++}
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
+index 96e17fda33492a1f92c67daadf0c236690c31b61..584c448ba51bbdcea23e3a4165f02abeef5548d6 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
+@@ -237,13 +237,7 @@ public class BungeeCord extends ProxyServer
+                 logger.warning( "Memory addresses are not available in direct buffers" );
+             }
+ 
+-            if ( EncryptionUtil.nativeFactory.load() )
+-            {
+-                logger.info( "Using mbed TLS based native cipher." );
+-            } else
+-            {
+-                logger.info( "Using standard Java JCE cipher." );
+-            }
++            com.mrivanplays.riptide.CrumpleNatives.logLoaded( logger ); // Riptide - use crumple
+         }
+     }
+ 
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java b/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
+index bef19c4278b1c1ce18372e88b87be7ea92b34844..b674cacad44ce4e464696e427e559ef944f63b92 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeCordLauncher.java
+@@ -20,6 +20,13 @@ public class BungeeCordLauncher
+ 
+     public static void main(String[] args) throws Exception
+     {
++        // Riptide start - use crumple, which needs Java 25
++        if ( Runtime.version().feature() < 25 )
++        {
++            System.err.println( "*** Riptide needs Java 25 or newer, but this is Java " + Runtime.version().feature() + " ***" );
++            System.exit( 1 );
++        }
++        // Riptide end
+         Security.setProperty( "networkaddress.cache.ttl", "30" );
+         Security.setProperty( "networkaddress.cache.negative.ttl", "10" );
+         // For JDK9+ we force-enable multi-release jar file support #3087
+diff --git a/proxy/src/main/java/net/md_5/bungee/EncryptionUtil.java b/proxy/src/main/java/net/md_5/bungee/EncryptionUtil.java
+index 9be29977961265265ce39b216e90f33874d8845f..1200c8dd8153dffa0054a582ccb99ede1e0aaa60 100644
+--- a/proxy/src/main/java/net/md_5/bungee/EncryptionUtil.java
++++ b/proxy/src/main/java/net/md_5/bungee/EncryptionUtil.java
+@@ -24,10 +24,7 @@ import javax.crypto.Cipher;
+ import javax.crypto.SecretKey;
+ import javax.crypto.spec.IvParameterSpec;
+ import javax.crypto.spec.SecretKeySpec;
+-import net.md_5.bungee.jni.NativeCode;
+ import net.md_5.bungee.jni.cipher.BungeeCipher;
+-import net.md_5.bungee.jni.cipher.JavaCipher;
+-import net.md_5.bungee.jni.cipher.NativeCipher;
+ import net.md_5.bungee.protocol.data.PlayerPublicKey;
+ import net.md_5.bungee.protocol.packet.EncryptionRequest;
+ import net.md_5.bungee.protocol.packet.EncryptionResponse;
+@@ -41,7 +38,7 @@ public class EncryptionUtil
+     private static final Random random = new Random();
+     private static final Base64.Encoder MIME_ENCODER = Base64.getMimeEncoder( 76, "\n".getBytes( StandardCharsets.UTF_8 ) );
+     public static final KeyPair keys;
+-    public static final NativeCode<BungeeCipher> nativeFactory = new NativeCode<>( "native-cipher", JavaCipher::new, NativeCipher::new );
++    // Riptide - use crumple, so there is no nativeFactory (or its imports) to load the BungeeCord natives
+     private static final PublicKey MOJANG_KEY;
+ 
+     static
+@@ -126,7 +123,7 @@ public class EncryptionUtil
+ 
+     public static BungeeCipher getCipher(boolean forEncryption, SecretKey shared) throws GeneralSecurityException
+     {
+-        BungeeCipher cipher = nativeFactory.newInstance();
++        BungeeCipher cipher = new com.mrivanplays.riptide.CrumpleBungeeCipher(); // Riptide - use crumple
+ 
+         cipher.init( forEncryption, shared );
+         return cipher;
+@@ -145,7 +142,7 @@ public class EncryptionUtil
+      */
+     public static BungeeCipher getCipher(boolean forEncryption, SecretKey key, IvParameterSpec iv) throws GeneralSecurityException
+     {
+-        BungeeCipher cipher = new JavaCipher();
++        BungeeCipher cipher = new com.mrivanplays.riptide.CrumpleBungeeCipher(); // Riptide - use crumple, which can be native here too
+ 
+         cipher.init( forEncryption, key, iv );
+         return cipher;
+diff --git a/proxy/src/main/java/net/md_5/bungee/compress/PacketDecompressor.java b/proxy/src/main/java/net/md_5/bungee/compress/PacketDecompressor.java
+index f184069858a0e6758812fe0c58833b5f7f8d28d2..de0eb42aa9169309bed899a0541ae59d7b17b79d 100644
+--- a/proxy/src/main/java/net/md_5/bungee/compress/PacketDecompressor.java
++++ b/proxy/src/main/java/net/md_5/bungee/compress/PacketDecompressor.java
+@@ -4,10 +4,8 @@ import com.google.common.base.Preconditions;
+ import io.netty.buffer.ByteBuf;
+ import io.netty.channel.ChannelHandlerContext;
+ import io.netty.handler.codec.MessageToMessageDecoder;
+-import java.nio.ByteBuffer;
+ import java.util.List;
+ import java.util.zip.DataFormatException;
+-import java.util.zip.Inflater;
+ import net.md_5.bungee.protocol.DefinedPacket;
+ import net.md_5.bungee.protocol.OverflowPacketException;
+ 
+@@ -15,65 +13,11 @@ public class PacketDecompressor extends MessageToMessageDecoder<ByteBuf>
+ {
+ 
+     private static final int MAX_DECOMPRESSED_LEN = 1 << 23;
+-    private final Inflater zlib = new Inflater();
+-
+-    @Override
+-    public void handlerRemoved(ChannelHandlerContext ctx) throws Exception
+-    {
+-        zlib.end();
+-    }
++    // Riptide - use crumple, so there is no Inflater (or import) to keep and free here
+ 
+     private void process(ByteBuf in, ByteBuf out) throws DataFormatException
+     {
+-        int buffersInIdx = 0;
+-        ByteBuffer[] buffersIn = in.nioBuffers();
+-
+-        int buffersOutIdx = 0;
+-        ByteBuffer[] buffersOut = null;
+-
+-        try
+-        {
+-            zlib.setInput( buffersIn[buffersInIdx] );
+-
+-            while ( !zlib.finished() )
+-            {
+-                Preconditions.checkState( out.isWritable(), "Output buffer not writable. Overflow?" );
+-
+-                if ( buffersOut == null )
+-                {
+-                    buffersOutIdx = 0;
+-                    buffersOut = out.nioBuffers( out.writerIndex(), out.writableBytes() );
+-                }
+-
+-                int totalIn = zlib.getTotalIn();
+-                ByteBuffer bufferOut = buffersOut[buffersOutIdx];
+-                int written = zlib.inflate( bufferOut );
+-                int read = zlib.getTotalIn() - totalIn;
+-
+-                in.readerIndex( in.readerIndex() + read );
+-                out.writerIndex( out.writerIndex() + written );
+-
+-                if ( !bufferOut.hasRemaining() )
+-                {
+-                    buffersOutIdx++;
+-                }
+-
+-                if ( written == 0 )
+-                {
+-                    if ( zlib.needsInput() )
+-                    {
+-                        zlib.setInput( buffersIn[++buffersInIdx] );
+-                    } else
+-                    {
+-                        throw new IllegalStateException( "No bytes written but no input required" );
+-                    }
+-                }
+-            }
+-            Preconditions.checkState( !in.isReadable(), "Did not fully decompress" );
+-        } finally
+-        {
+-            zlib.reset();
+-        }
++        com.mrivanplays.riptide.CrumpleCompression.inflate( in, out ); // Riptide - use crumple
+     }
+ 
+     @Override
+diff --git a/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java b/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java
+index 6429e3954dbb78c9370149589326786c06c6bd45..12e7722b8bfd01acb40e57e37213f128c5b2a74d 100644
+--- a/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java
++++ b/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java
+@@ -3,9 +3,7 @@ package net.md_5.bungee.netty;
+ import io.netty.buffer.ByteBuf;
+ import io.netty.channel.ChannelHandlerContext;
+ import io.netty.handler.codec.MessageToMessageEncoder;
+-import java.nio.ByteBuffer;
+ import java.util.List;
+-import java.util.zip.Deflater;
+ import lombok.Setter;
+ import net.md_5.bungee.protocol.DefinedPacket;
+ 
+@@ -41,7 +39,7 @@ public class LengthPrependerAndCompressor extends MessageToMessageEncoder<ByteBu
+         setTwoBuffers( twoBuffers );
+     }
+ 
+-    private Deflater zlib;
++    // Riptide - use crumple, so there is no Deflater (or import) to keep and free here
+     @Setter
+     private int threshold = 256;
+     private byte flags = FLAG_COMPOSE;
+@@ -121,74 +119,10 @@ public class LengthPrependerAndCompressor extends MessageToMessageEncoder<ByteBu
+ 
+     private void process(ByteBuf in, ByteBuf out)
+     {
+-        int buffersInIdx = 0;
+-        ByteBuffer[] buffersIn = in.nioBuffers();
+-
+-        int buffersOutIdx = 0;
+-        ByteBuffer[] buffersOut = null;
+-
+-        try
+-        {
+-            zlib.setInput( buffersIn[buffersInIdx] );
+-
+-            while ( !zlib.finished() )
+-            {
+-                if ( buffersInIdx == buffersIn.length - 1 )
+-                {
+-                    zlib.finish();
+-                }
+-
+-                if ( out.writableBytes() < COMPRESS_BUFFER_SIZE )
+-                {
+-                    out.ensureWritable( COMPRESS_BUFFER_SIZE );
+-                    buffersOut = null;
+-                }
+-
+-                if ( buffersOut == null )
+-                {
+-                    buffersOutIdx = 0;
+-                    buffersOut = out.nioBuffers( out.writerIndex(), out.writableBytes() );
+-                }
+-
+-                int totalIn = zlib.getTotalIn();
+-                ByteBuffer bufferOut = buffersOut[buffersOutIdx];
+-                int written = zlib.deflate( bufferOut );
+-                int read = zlib.getTotalIn() - totalIn;
+-
+-                in.readerIndex( in.readerIndex() + read );
+-                out.writerIndex( out.writerIndex() + written );
+-
+-                if ( !bufferOut.hasRemaining() )
+-                {
+-                    buffersOutIdx++;
+-                }
+-
+-                if ( written == 0 )
+-                {
+-                    if ( zlib.needsInput() )
+-                    {
+-                        zlib.setInput( buffersIn[++buffersInIdx] );
+-                    } else
+-                    {
+-                        throw new IllegalStateException( "No bytes written but no input required" );
+-                    }
+-                }
+-            }
+-        } finally
+-        {
+-            zlib.reset();
+-        }
++        com.mrivanplays.riptide.CrumpleCompression.deflate( in, out ); // Riptide - use crumple
+     }
+ 
+-    @Override
+-    public void handlerRemoved(ChannelHandlerContext ctx) throws Exception
+-    {
+-        if ( zlib != null )
+-        {
+-            zlib.end();
+-            zlib = null;
+-        }
+-    }
++    // Riptide - use crumple, no Deflater to free in handlerRemoved
+ 
+     public void setCompose(boolean compose)
+     {
+@@ -210,19 +144,12 @@ public class LengthPrependerAndCompressor extends MessageToMessageEncoder<ByteBu
+     {
+         if ( compress )
+         {
+-            if ( zlib == null )
+-            {
+-                zlib = new Deflater();
+-            }
++            // Riptide - use crumple, no Deflater to create
+             flags |= FLAG_COMPRESS;
+         } else
+         {
+             flags &= ~FLAG_COMPRESS;
+-            if ( zlib != null )
+-            {
+-                zlib.end();
+-                zlib = null;
+-            }
++            // Riptide - use crumple, no Deflater to free
+         }
+     }
+ 
+diff --git a/proxy/src/test/java/com/mrivanplays/riptide/CrumplePipelineTest.java b/proxy/src/test/java/com/mrivanplays/riptide/CrumplePipelineTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d48fdd9063523c3c50cc60d3f1c028ab346330fb
+--- /dev/null
++++ b/proxy/src/test/java/com/mrivanplays/riptide/CrumplePipelineTest.java
+@@ -0,0 +1,267 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide;
++
++import static org.junit.jupiter.api.Assertions.*;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.ByteBufUtil;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.embedded.EmbeddedChannel;
++import io.netty.handler.codec.DecoderException;
++import java.io.ByteArrayOutputStream;
++import java.util.Random;
++import java.util.zip.Deflater;
++import java.util.zip.Inflater;
++import javax.crypto.Cipher;
++import javax.crypto.SecretKey;
++import javax.crypto.spec.IvParameterSpec;
++import javax.crypto.spec.SecretKeySpec;
++import net.md_5.bungee.EncryptionUtil;
++import net.md_5.bungee.compress.PacketDecompressor;
++import net.md_5.bungee.netty.LengthPrependerAndCompressor;
++import net.md_5.bungee.netty.cipher.CipherDecoder;
++import net.md_5.bungee.netty.cipher.CipherEncoder;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.Varint21FrameDecoder;
++import org.junit.jupiter.api.Test;
++
++public class CrumplePipelineTest
++{
++
++    private static final int THRESHOLD = 256;
++    private static final int[] SIZES =
++    {
++        1, THRESHOLD - 1, THRESHOLD, 5000, 8192, 100_000, 1_500_000
++    };
++    private static final SecretKey KEY = new SecretKeySpec( "0123456789abcdef".getBytes(), "AES" );
++    private static final IvParameterSpec IV = new IvParameterSpec( "fedcba9876543210".getBytes() );
++
++    /**
++     * What we send must be readable with the JDK's own AES and zlib.
++     */
++    @Test
++    public void testOutboundMatchesJava() throws Exception
++    {
++        for ( boolean compose : new boolean[]
++        {
++            true, false
++        } )
++        {
++            LengthPrependerAndCompressor prepender = new LengthPrependerAndCompressor( compose, false );
++            prepender.setCompress( true );
++            prepender.setThreshold( THRESHOLD );
++            EmbeddedChannel ch = new EmbeddedChannel( new CipherEncoder( EncryptionUtil.getCipher( true, KEY, IV ) ), prepender );
++            Cipher cipher = Cipher.getInstance( "AES/CFB8/NoPadding" );
++            cipher.init( Cipher.DECRYPT_MODE, KEY, IV );
++
++            for ( int size : SIZES )
++            {
++                for ( boolean random : new boolean[]
++                {
++                    true, false
++                } )
++                {
++                    byte[] data = data( size, random );
++                    for ( ByteBuf in : buffers( data ) )
++                    {
++                        in.retain();
++                        assertTrue( ch.writeOutbound( in ) );
++                        // encryption happens in place, which must never reach the original packet
++                        assertArrayEquals( data, ByteBufUtil.getBytes( in, 0, size ) );
++                        assertEquals( 1, in.refCnt() );
++                        in.release();
++
++                        ByteBuf plain = Unpooled.wrappedBuffer( cipher.update( readAll( ch ) ) );
++                        assertEquals( DefinedPacket.readVarInt( plain ), plain.readableBytes() );
++                        int uncompressed = DefinedPacket.readVarInt( plain );
++                        byte[] body = ByteBufUtil.getBytes( plain );
++                        if ( size < THRESHOLD )
++                        {
++                            assertEquals( 0, uncompressed );
++                            assertArrayEquals( data, body );
++                        } else
++                        {
++                            assertEquals( size, uncompressed );
++                            Inflater inflater = new Inflater();
++                            inflater.setInput( body );
++                            byte[] result = new byte[ size ];
++                            assertEquals( size, inflater.inflate( result ) );
++                            assertEquals( body.length, inflater.getBytesRead() );
++                            inflater.end();
++                            assertArrayEquals( data, result );
++                        }
++                    }
++                }
++            }
++            ch.finishAndReleaseAll();
++        }
++    }
++
++    /**
++     * What we receive must be readable if it was written with the JDK's own AES
++     * and zlib, no matter how it is split up.
++     */
++    @Test
++    public void testInboundMatchesJava() throws Exception
++    {
++        EmbeddedChannel ch = new EmbeddedChannel( new CipherDecoder( EncryptionUtil.getCipher( false, KEY, IV ) ), new Varint21FrameDecoder(), new PacketDecompressor() );
++        Cipher cipher = Cipher.getInstance( "AES/CFB8/NoPadding" );
++        cipher.init( Cipher.ENCRYPT_MODE, KEY, IV );
++
++        for ( int size : SIZES )
++        {
++            byte[] data = data( size, false );
++            ByteBuf body = Unpooled.buffer();
++            if ( size < THRESHOLD )
++            {
++                DefinedPacket.writeVarInt( 0, body );
++                body.writeBytes( data );
++            } else
++            {
++                DefinedPacket.writeVarInt( size, body );
++                body.writeBytes( deflate( data ) );
++            }
++            ByteBuf framed = Unpooled.buffer();
++            DefinedPacket.writeVarInt( body.readableBytes(), framed );
++            framed.writeBytes( body );
++            ByteBuf wire = Unpooled.wrappedBuffer( cipher.update( ByteBufUtil.getBytes( framed ) ) );
++
++            while ( wire.isReadable() )
++            {
++                int part = Math.min( wire.readableBytes(), 1400 );
++                ch.writeInbound( ch.alloc().directBuffer( part ).writeBytes( wire, part ) );
++            }
++
++            ByteBuf packet = ch.readInbound();
++            assertNotNull( packet );
++            assertArrayEquals( data, ByteBufUtil.getBytes( packet ) );
++            packet.release();
++            assertNull( ch.readInbound() );
++        }
++        ch.finishAndReleaseAll();
++    }
++
++    @Test
++    public void testInvalidCompressedPackets() throws Exception
++    {
++        byte[] data = data( 1000, false );
++        byte[] compressed = deflate( data );
++        byte[] corrupt = compressed.clone();
++        corrupt[corrupt.length / 2] ^= 0x55;
++
++        assertRejected( 999, compressed );
++        assertRejected( 1001, compressed );
++        assertRejected( -1, compressed );
++        assertRejected( ( 1 << 23 ) + 1, compressed );
++        assertRejected( 1000, corrupt );
++    }
++
++    /**
++     * All connections of a thread share a compressor, so a bad packet must not
++     * affect the ones after it.
++     */
++    @Test
++    public void testUsableAfterErrors() throws Exception
++    {
++        byte[] data = data( 1000, false );
++        byte[] compressed = deflate( data );
++        assertRejected( 999, compressed );
++        // released already, so compressing fails
++        ByteBuf released = Unpooled.directBuffer( 1 );
++        released.release();
++        ByteBuf out = Unpooled.directBuffer();
++        assertThrows( RuntimeException.class, () -> CrumpleCompression.deflate( released, out ) );
++        out.release();
++
++        EmbeddedChannel ch = new EmbeddedChannel( new PacketDecompressor() );
++        ch.writeInbound( packet( 1000, compressed ) );
++        ByteBuf packet = ch.readInbound();
++        assertArrayEquals( data, ByteBufUtil.getBytes( packet ) );
++        packet.release();
++        ch.finishAndReleaseAll();
++    }
++
++    private static void assertRejected(int size, byte[] compressed)
++    {
++        EmbeddedChannel ch = new EmbeddedChannel( new PacketDecompressor() );
++        ByteBuf in = packet( size, compressed );
++        assertThrows( DecoderException.class, () -> ch.writeInbound( in ) );
++        assertEquals( 0, in.refCnt() );
++        ch.finishAndReleaseAll();
++    }
++
++    private static ByteBuf packet(int size, byte[] compressed)
++    {
++        ByteBuf in = Unpooled.directBuffer();
++        DefinedPacket.writeVarInt( size, in );
++        return in.writeBytes( compressed );
++    }
++
++    private static ByteBuf[] buffers(byte[] data)
++    {
++        int half = data.length / 2;
++        return new ByteBuf[]
++        {
++            Unpooled.directBuffer( data.length ).writeBytes( data ),
++            Unpooled.buffer( data.length ).writeBytes( data ),
++            Unpooled.compositeBuffer().addComponents( true, Unpooled.directBuffer().writeBytes( data, 0, half ), Unpooled.buffer().writeBytes( data, half, data.length - half ) )
++        };
++    }
++
++    private static byte[] data(int size, boolean random)
++    {
++        byte[] data = new byte[ size ];
++        if ( random )
++        {
++            new Random( size ).nextBytes( data );
++        } else
++        {
++            for ( int i = 0; i < size; i++ )
++            {
++                data[i] = (byte) ( i / 7 % 50 );
++            }
++        }
++        return data;
++    }
++
++    private static byte[] deflate(byte[] data)
++    {
++        Deflater deflater = new Deflater();
++        deflater.setInput( data );
++        deflater.finish();
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        byte[] buf = new byte[ 8192 ];
++        while ( !deflater.finished() )
++        {
++            out.write( buf, 0, deflater.deflate( buf ) );
++        }
++        deflater.end();
++        return out.toByteArray();
++    }
++
++    private static byte[] readAll(EmbeddedChannel ch)
++    {
++        ByteArrayOutputStream out = new ByteArrayOutputStream();
++        ByteBuf buf;
++        while ( ( buf = ch.readOutbound() ) != null )
++        {
++            out.writeBytes( ByteBufUtil.getBytes( buf ) );
++            assertEquals( 1, buf.refCnt() );
++            buf.release();
++        }
++        return out.toByteArray();
++    }
++}

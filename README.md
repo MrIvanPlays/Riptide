@@ -10,7 +10,7 @@ A patch-based fork of [BungeeCord](https://github.com/SpigotMC/BungeeCord). This
 
 ## Building
 
-Requires Git, Maven 3.7+ and JDK 17 or newer (`mvn` on the `PATH`). On Windows use `.\gradlew`.
+Requires Git, Maven 3.7+ and JDK 25 or newer (`mvn` on the `PATH`). Running Riptide also needs Java 25 or newer, because of [crumple](https://github.com/PaperMC/crumple). On Windows use `.\gradlew`.
 
 ```
 ./gradlew applyPatches
@@ -47,7 +47,7 @@ If a later patch conflicts with the edit, fix the files and run `finishEdit` aga
 
 ## Releases
 
-The [Release workflow](.github/workflows/release.yml) runs every Saturday at 06:00 UTC and publishes `Riptide.jar` if there are new commits since the last release. To build right away, even without changes, run it by hand: **Actions → Release → Run workflow**.
+The [Release workflow](.github/workflows/release.yml) runs every Saturday at 06:00 UTC and publishes `Riptide.jar` if there are new commits since the last release.
 
 Builds are numbered from the previous `build/b<number>` tag, and the number is the last part of the proxy's version. Local builds show `unknown` unless you pass `-PbuildNumber=<number>` to `buildProxy`.
 

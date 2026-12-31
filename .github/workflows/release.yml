@@ -42,7 +42,7 @@ jobs:
         if: steps.build.outputs.release == 'true'
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Apply patches
         if: steps.build.outputs.release == 'true'
