@@ -1,0 +1,219 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 00:06:16 +0200
+Subject: [PATCH] Add ProxyQueryEvent
+
+while at it, cleanup the query handling and add Event#fire shortcut
+
+diff --git a/api/src/main/java/com/mrivanplays/riptide/api/QueryResponse.java b/api/src/main/java/com/mrivanplays/riptide/api/QueryResponse.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cd4bb940ea91d03647e23bdfb1e756b93527c22
+--- /dev/null
++++ b/api/src/main/java/com/mrivanplays/riptide/api/QueryResponse.java
+@@ -0,0 +1,34 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.api;
++
++import com.mrivanplays.riptide.api.event.ProxyQueryEvent;
++import java.util.List;
++import lombok.AllArgsConstructor;
++import lombok.Data;
++
++/**
++ * To be used with {@link ProxyQueryEvent} to change the query response.
++ */
++@Data
++@AllArgsConstructor
++public class QueryResponse
++{
++
++    private String motd, gameType, worldName, hostString, gameVersion;
++    private int onlineCount, port, maxPlayers;
++    private List<String> players;
++}
+diff --git a/api/src/main/java/com/mrivanplays/riptide/api/event/ProxyQueryEvent.java b/api/src/main/java/com/mrivanplays/riptide/api/event/ProxyQueryEvent.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e8a10e1f82986124705f2b4da49205092eef2a0
+--- /dev/null
++++ b/api/src/main/java/com/mrivanplays/riptide/api/event/ProxyQueryEvent.java
+@@ -0,0 +1,40 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.api.event;
++
++import com.mrivanplays.riptide.api.QueryResponse;
++import lombok.AllArgsConstructor;
++import lombok.EqualsAndHashCode;
++import lombok.Getter;
++import lombok.Setter;
++import lombok.ToString;
++import net.md_5.bungee.api.config.ListenerInfo;
++import net.md_5.bungee.api.plugin.Event;
++
++/**
++ * Called when the proxy is queried
++ */
++@Getter
++@Setter
++@ToString
++@AllArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class ProxyQueryEvent extends Event
++{
++
++    private final ListenerInfo listener;
++    private QueryResponse response;
++}
+diff --git a/api/src/main/java/net/md_5/bungee/api/plugin/Event.java b/api/src/main/java/net/md_5/bungee/api/plugin/Event.java
+index e2e01ecb0265e599a375c0147dfc383301112c1c..6593aa6b42026200f8da5d57cd5bde773dc4a405 100644
+--- a/api/src/main/java/net/md_5/bungee/api/plugin/Event.java
++++ b/api/src/main/java/net/md_5/bungee/api/plugin/Event.java
+@@ -12,4 +12,11 @@ public abstract class Event
+     public void postCall()
+     {
+     }
++
++    // Riptide start - add fire shortcut
++    public <T extends Event> T fire()
++    {
++        return net.md_5.bungee.api.ProxyServer.getInstance().getPluginManager().callEvent( this );
++    }
++    // Riptide end
+ }
+diff --git a/query/src/main/java/net/md_5/bungee/query/QueryHandler.java b/query/src/main/java/net/md_5/bungee/query/QueryHandler.java
+index 9ea9e0879601b20d4b8fee0bba8d7f87d5fb8147..62831c13268362818e8f399a94277f5749e43cdb 100644
+--- a/query/src/main/java/net/md_5/bungee/query/QueryHandler.java
++++ b/query/src/main/java/net/md_5/bungee/query/QueryHandler.java
+@@ -17,7 +17,6 @@ import lombok.Data;
+ import lombok.RequiredArgsConstructor;
+ import net.md_5.bungee.api.ProxyServer;
+ import net.md_5.bungee.api.config.ListenerInfo;
+-import net.md_5.bungee.api.connection.ProxiedPlayer;
+ 
+ @RequiredArgsConstructor
+ public class QueryHandler extends SimpleChannelInboundHandler<DatagramPacket>
+@@ -54,7 +53,7 @@ public class QueryHandler extends SimpleChannelInboundHandler<DatagramPacket>
+         ByteBuf out = ctx.alloc().buffer();
+         try
+         {
+-            AddressedEnvelope response = handleMessage( ctx, msg, out );
++            AddressedEnvelope<ByteBuf, java.net.InetSocketAddress> response = handleMessage( msg, out ); // Riptide - cleanup
+ 
+             if ( response != null )
+             {
+@@ -69,7 +68,7 @@ public class QueryHandler extends SimpleChannelInboundHandler<DatagramPacket>
+         }
+     }
+ 
+-    private AddressedEnvelope handleMessage(ChannelHandlerContext ctx, DatagramPacket msg, ByteBuf out)
++    private AddressedEnvelope<ByteBuf, java.net.InetSocketAddress> handleMessage(DatagramPacket msg, ByteBuf out) // Riptide - cleanup
+     {
+         ByteBuf in = msg.content();
+         if ( in.readUnsignedByte() != 0xFE || in.readUnsignedByte() != 0xFD )
+@@ -104,16 +103,31 @@ public class QueryHandler extends SimpleChannelInboundHandler<DatagramPacket>
+             out.writeByte( 0x00 );
+             out.writeInt( sessionId );
+ 
++            // Riptide start - proxy query event
++            com.mrivanplays.riptide.api.QueryResponse response = new com.mrivanplays.riptide.api.QueryResponse( listener.getMotd(),
++                    "SMP",
++                    "Riptide_Proxy",
++                    listener.getHost().getHostString(),
++                    bungee.getGameVersion(),
++                    bungee.getOnlineCount(),
++                    listener.getHost().getPort(),
++                    listener.getMaxPlayers(),
++                    bungee.getPlayers().stream().map( net.md_5.bungee.api.CommandSender::getName ).collect( java.util.stream.Collectors.toList() ) );
++
++            com.mrivanplays.riptide.api.event.ProxyQueryEvent event = new com.mrivanplays.riptide.api.event.ProxyQueryEvent( listener, response ).fire();
++            response = event.getResponse(); // mod if changed
++
+             if ( in.readableBytes() == 0 )
+             {
+                 // Short response
+-                writeString( out, listener.getMotd() ); // MOTD
+-                writeString( out, "SMP" ); // Game Type
+-                writeString( out, "BungeeCord_Proxy" ); // World Name
+-                writeNumber( out, bungee.getOnlineCount() ); // Online Count
+-                writeNumber( out, listener.getMaxPlayers() ); // Max Players
+-                writeShort( out, listener.getHost().getPort() ); // Port
+-                writeString( out, listener.getHost().getHostString() ); // IP
++                writeString( out, response.getMotd() ); // MOTD
++                writeString( out, response.getGameType() ); // Game Type
++                writeString( out, response.getWorldName() ); // World Name
++                writeNumber( out, response.getOnlineCount() ); // Online Count
++                writeNumber( out, response.getMaxPlayers() ); // Max Players
++                writeShort( out, response.getPort() ); // Port
++                writeString( out, response.getHostString() ); // IP
++                // Riptide end
+             } else if ( in.readableBytes() == 4 )
+             {
+                 // Long Response
+@@ -123,18 +137,20 @@ public class QueryHandler extends SimpleChannelInboundHandler<DatagramPacket>
+                 } );
+                 Map<String, String> data = new LinkedHashMap<>();
+ 
+-                data.put( "hostname", listener.getMotd() );
+-                data.put( "gametype", "SMP" );
++                // Riptide start - proxy query event
++                data.put( "hostname", response.getMotd() );
++                data.put( "gametype", response.getGameType() );
+                 // Start Extra Info
+                 data.put( "game_id", "MINECRAFT" );
+-                data.put( "version", bungee.getGameVersion() );
++                data.put( "version", response.getGameVersion() );
+                 data.put( "plugins", "" );
+                 // End Extra Info
+-                data.put( "map", "BungeeCord_Proxy" );
+-                data.put( "numplayers", Integer.toString( bungee.getOnlineCount() ) );
+-                data.put( "maxplayers", Integer.toString( listener.getMaxPlayers() ) );
+-                data.put( "hostport", Integer.toString( listener.getHost().getPort() ) );
+-                data.put( "hostip", listener.getHost().getHostString() );
++                data.put( "map", response.getWorldName() );
++                data.put( "numplayers", Integer.toString( response.getOnlineCount() ) );
++                data.put( "maxplayers", Integer.toString( response.getMaxPlayers() ) );
++                data.put( "hostport", Integer.toString( response.getPort() ) );
++                data.put( "hostip", response.getHostString() );
++                // Riptide end
+ 
+                 for ( Map.Entry<String, String> entry : data.entrySet() )
+                 {
+@@ -146,9 +162,9 @@ public class QueryHandler extends SimpleChannelInboundHandler<DatagramPacket>
+                 // Padding
+                 writeString( out, "\01player_\00" );
+                 // Player List
+-                for ( ProxiedPlayer p : bungee.getPlayers() )
++                for ( String name : response.getPlayers() ) // Riptide - proxy query event
+                 {
+-                    writeString( out, p.getName() );
++                    writeString( out, name ); // Riptide - proxy query event
+                 }
+                 out.writeByte( 0x00 ); // Null
+             } else
