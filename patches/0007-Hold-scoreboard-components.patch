@@ -1,0 +1,360 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 12:01:45 +0200
+Subject: [PATCH] Hold scoreboard components
+
+Teams and objectives parsed their components and converted them to JSON for
+the scoreboard API on every update, even if no plugin ever reads them. Keep
+the raw bytes and only convert them when accessed through the API.
+
+Also hold the motd of ServerData, which is always discarded, and do not
+parse the objective titles just to remove the objectives on server switch.
+
+diff --git a/api/src/main/java/net/md_5/bungee/api/score/Objective.java b/api/src/main/java/net/md_5/bungee/api/score/Objective.java
+index 0dd256467c596d32dc08f4166b6949a77638d7ef..c34a7595adcaa08eb55b191f49096df692c1a115 100644
+--- a/api/src/main/java/net/md_5/bungee/api/score/Objective.java
++++ b/api/src/main/java/net/md_5/bungee/api/score/Objective.java
+@@ -1,13 +1,12 @@
+ package net.md_5.bungee.api.score;
+ 
+-import lombok.AllArgsConstructor;
+ import lombok.Data;
+ 
+ /**
+  * Represents an objective entry.
+  */
+ @Data
+-@AllArgsConstructor
++@lombok.ToString(doNotUseGetters = true) // Riptide - hold scoreboard components
+ public class Objective
+ {
+ 
+@@ -18,9 +17,33 @@ public class Objective
+     /**
+      * Value of the objective.
+      */
+-    private String value;
++    private net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> value; // Riptide - hold scoreboard components
+     /**
+      * Type; integer or hearts
+      */
+     private String type;
++
++    // Riptide start - hold scoreboard components, only convert to JSON when accessed
++    public Objective(String name, String value, String type)
++    {
++        this.name = name;
++        this.type = type;
++        setValue( value );
++    }
++
++    public String getValue()
++    {
++        return com.mrivanplays.riptide.protocol.data.ComponentHolder.toJson( value );
++    }
++
++    public void setValue(String value)
++    {
++        this.value = net.md_5.bungee.protocol.util.Either.left( value );
++    }
++
++    public void setRawValue(net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> value)
++    {
++        this.value = value;
++    }
++    // Riptide end
+ }
+diff --git a/api/src/main/java/net/md_5/bungee/api/score/Team.java b/api/src/main/java/net/md_5/bungee/api/score/Team.java
+index 849ba1cf93a234f71b363073904efa52ca6d7ce5..cda8133ce636aa37960eedaa8c1db289305550bd 100644
+--- a/api/src/main/java/net/md_5/bungee/api/score/Team.java
++++ b/api/src/main/java/net/md_5/bungee/api/score/Team.java
+@@ -8,20 +8,70 @@ import lombok.Data;
+ import lombok.NonNull;
+ 
+ @Data
++@lombok.ToString(doNotUseGetters = true) // Riptide - hold scoreboard components
+ public class Team
+ {
+ 
+     @NonNull
+     private final String name;
+-    private String displayName;
+-    private String prefix;
+-    private String suffix;
++    // Riptide start - hold scoreboard components, only convert to JSON when accessed
++    private net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> displayName;
++    private net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> prefix;
++    private net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> suffix;
++    // Riptide end
+     private byte friendlyFire;
+     private String nameTagVisibility;
+     private String collisionRule;
+     private int color;
+     private Set<String> players = new HashSet<>();
+ 
++    // Riptide start - hold scoreboard components
++    public String getDisplayName()
++    {
++        return com.mrivanplays.riptide.protocol.data.ComponentHolder.toJson( displayName );
++    }
++
++    public void setDisplayName(String displayName)
++    {
++        this.displayName = net.md_5.bungee.protocol.util.Either.left( displayName );
++    }
++
++    public void setRawDisplayName(net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> displayName)
++    {
++        this.displayName = displayName;
++    }
++
++    public String getPrefix()
++    {
++        return com.mrivanplays.riptide.protocol.data.ComponentHolder.toJson( prefix );
++    }
++
++    public void setPrefix(String prefix)
++    {
++        this.prefix = net.md_5.bungee.protocol.util.Either.left( prefix );
++    }
++
++    public void setRawPrefix(net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> prefix)
++    {
++        this.prefix = prefix;
++    }
++
++    public String getSuffix()
++    {
++        return com.mrivanplays.riptide.protocol.data.ComponentHolder.toJson( suffix );
++    }
++
++    public void setSuffix(String suffix)
++    {
++        this.suffix = net.md_5.bungee.protocol.util.Either.left( suffix );
++    }
++
++    public void setRawSuffix(net.md_5.bungee.protocol.util.Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> suffix)
++    {
++        this.suffix = suffix;
++    }
++    // Riptide end
++
+     public Collection<String> getPlayers()
+     {
+         return Collections.unmodifiableSet( players );
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java
+index 6fddd17cd956598ccf31f4c65c2fb982b6c3376c..49fc43d850d0e89205a9b82843401b864090cb1b 100644
+--- a/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java
+@@ -19,7 +19,9 @@ import com.google.common.base.Preconditions;
+ import io.netty.buffer.ByteBuf;
+ import io.netty.buffer.Unpooled;
+ import net.md_5.bungee.api.chat.BaseComponent;
++import net.md_5.bungee.protocol.ChatSerializer;
+ import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.util.Either;
+ 
+ /**
+  * Holds a component and the bytes it was read from, so it is only
+@@ -99,6 +101,23 @@ public final class ComponentHolder
+         }
+     }
+ 
++    /**
++     * Gets a string, or else the JSON of a component. Unlike {@link #get()}
++     * this keeps the read bytes, as the component is not handed out.
++     *
++     * @param value the string or component, may be null
++     * @return the string or JSON, null if there is neither
++     */
++    public static String toJson(Either<String, ComponentHolder> value)
++    {
++        if ( value == null || !value.isRight() )
++        {
++            return ( value != null ) ? value.getLeft() : null;
++        }
++        ComponentHolder holder = value.getRight();
++        return ChatSerializer.forVersion( holder.protocolVersion ).toString( holder.deserialize() );
++    }
++
+     // unlike get() this keeps the read bytes, as the component is not handed out
+     private BaseComponent deserialize()
+     {
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/DefinedPacket.java b/protocol/src/main/java/net/md_5/bungee/protocol/DefinedPacket.java
+index fa83080f17f19ee7ec4588b87e3ffd1af7f1c981..0c9162a6ade2a0b31d6ac61f53607862c5dbc86b 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/DefinedPacket.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/DefinedPacket.java
+@@ -157,9 +157,9 @@ public abstract class DefinedPacket
+         return s;
+     }
+ 
+-    public static Either<String, BaseComponent> readEitherBaseComponent(ByteBuf buf, int protocolVersion, boolean string)
++    public static Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> readEitherBaseComponent(ByteBuf buf, int protocolVersion, boolean string) // Riptide - hold scoreboard components
+     {
+-        return ( string ) ? Either.left( readString( buf ) ) : Either.right( readBaseComponent( buf, protocolVersion ) );
++        return ( string ) ? Either.left( readString( buf ) ) : Either.right( readComponentHolder( buf, protocolVersion ) ); // Riptide - hold scoreboard components
+     }
+ 
+     public static BaseComponent readBaseComponent(ByteBuf buf, int protocolVersion)
+@@ -231,14 +231,14 @@ public abstract class DefinedPacket
+         return ChatSerializer.forVersion( protocolVersion ).deserializeStyle( json );
+     }
+ 
+-    public static void writeEitherBaseComponent(Either<String, BaseComponent> message, ByteBuf buf, int protocolVersion)
++    public static void writeEitherBaseComponent(Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> message, ByteBuf buf, int protocolVersion) // Riptide - hold scoreboard components
+     {
+         if ( message.isLeft() )
+         {
+             writeString( message.getLeft(), buf );
+         } else
+         {
+-            writeBaseComponent( message.getRight(), buf, protocolVersion );
++            writeComponentHolder( message.getRight(), buf, protocolVersion ); // Riptide - hold scoreboard components
+         }
+     }
+ 
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/packet/ScoreboardObjective.java b/protocol/src/main/java/net/md_5/bungee/protocol/packet/ScoreboardObjective.java
+index 2b23124cc2b2bfe0298f370bb9c737ec261797e6..06e02805ab7e288e7afd371e15a85be1ee399bbe 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/packet/ScoreboardObjective.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/packet/ScoreboardObjective.java
+@@ -6,7 +6,6 @@ import lombok.AllArgsConstructor;
+ import lombok.Data;
+ import lombok.EqualsAndHashCode;
+ import lombok.NoArgsConstructor;
+-import net.md_5.bungee.api.chat.BaseComponent;
+ import net.md_5.bungee.protocol.AbstractPacketHandler;
+ import net.md_5.bungee.protocol.DefinedPacket;
+ import net.md_5.bungee.protocol.ProtocolConstants;
+@@ -21,7 +20,7 @@ public class ScoreboardObjective extends DefinedPacket
+ {
+ 
+     private String name;
+-    private Either<String, BaseComponent> value;
++    private Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> value; // Riptide - hold scoreboard components
+     private HealthDisplay type;
+     /**
+      * 0 to create, 1 to remove, 2 to update display text.
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/packet/ServerData.java b/protocol/src/main/java/net/md_5/bungee/protocol/packet/ServerData.java
+index 172cfa8aa2141c395a79b3c513e2ad34b7b664d6..6db160d5f87b3ee99eb5e3fd3484357b69e92c7f 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/packet/ServerData.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/packet/ServerData.java
+@@ -5,7 +5,6 @@ import lombok.AllArgsConstructor;
+ import lombok.Data;
+ import lombok.EqualsAndHashCode;
+ import lombok.NoArgsConstructor;
+-import net.md_5.bungee.api.chat.BaseComponent;
+ import net.md_5.bungee.protocol.AbstractPacketHandler;
+ import net.md_5.bungee.protocol.DefinedPacket;
+ import net.md_5.bungee.protocol.ProtocolConstants;
+@@ -17,7 +16,7 @@ import net.md_5.bungee.protocol.ProtocolConstants;
+ public class ServerData extends DefinedPacket
+ {
+ 
+-    private BaseComponent motd;
++    private com.mrivanplays.riptide.protocol.data.ComponentHolder motd; // Riptide - hold components
+     private Object icon;
+     private boolean preview;
+     private boolean enforceSecure;
+@@ -27,7 +26,7 @@ public class ServerData extends DefinedPacket
+     {
+         if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_19_4 || buf.readBoolean() )
+         {
+-            motd = readBaseComponent( buf, protocolVersion );
++            motd = readComponentHolder( buf, protocolVersion ); // Riptide - hold components
+         }
+         if ( buf.readBoolean() )
+         {
+@@ -60,7 +59,7 @@ public class ServerData extends DefinedPacket
+             {
+                 buf.writeBoolean( true );
+             }
+-            writeBaseComponent( motd, buf, protocolVersion );
++            writeComponentHolder( motd, buf, protocolVersion ); // Riptide - hold components
+         } else
+         {
+             if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_19_4 )
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/packet/Team.java b/protocol/src/main/java/net/md_5/bungee/protocol/packet/Team.java
+index 2d94c1e26c7321fbd288c57f8130cf848f684fdb..d940f8d29e898377f81fc56d768cfaaad17eda84 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/packet/Team.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/packet/Team.java
+@@ -8,7 +8,6 @@ import lombok.EqualsAndHashCode;
+ import lombok.Getter;
+ import lombok.NoArgsConstructor;
+ import lombok.RequiredArgsConstructor;
+-import net.md_5.bungee.api.chat.BaseComponent;
+ import net.md_5.bungee.protocol.AbstractPacketHandler;
+ import net.md_5.bungee.protocol.DefinedPacket;
+ import net.md_5.bungee.protocol.ProtocolConstants;
+@@ -26,9 +25,9 @@ public class Team extends DefinedPacket
+      * 0 - create, 1 remove, 2 info update, 3 player add, 4 player remove.
+      */
+     private byte mode;
+-    private Either<String, BaseComponent> displayName;
+-    private Either<String, BaseComponent> prefix;
+-    private Either<String, BaseComponent> suffix;
++    private Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> displayName; // Riptide - hold scoreboard components
++    private Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> prefix; // Riptide - hold scoreboard components
++    private Either<String, com.mrivanplays.riptide.protocol.data.ComponentHolder> suffix; // Riptide - hold scoreboard components
+     //
+     private Either<String, NameTagVisibility> nameTagVisibility;
+     private Either<String, CollisionRule> collisionRule;
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+index f08b454c1f4a42553c86ae84bfa1b490da9367e0..fdb34a726f427bbf28fb67da51b109224a20a248 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+@@ -61,7 +61,6 @@ import net.md_5.bungee.protocol.packet.ScoreboardScoreReset;
+ import net.md_5.bungee.protocol.packet.SetCompression;
+ import net.md_5.bungee.protocol.packet.StartConfiguration;
+ import net.md_5.bungee.protocol.packet.ViewDistance;
+-import net.md_5.bungee.protocol.util.Either;
+ import net.md_5.bungee.util.AddressUtil;
+ import net.md_5.bungee.util.BufUtil;
+ import net.md_5.bungee.util.QuietException;
+@@ -356,7 +355,7 @@ public class ServerConnector extends PacketHandler
+             {
+                 user.unsafe().sendPacket( new ScoreboardObjective(
+                         objective.getName(),
+-                        ( user.getPendingConnection().getVersion() >= ProtocolConstants.MINECRAFT_1_13 ) ? Either.right( user.getChatSerializer().deserialize( objective.getValue() ) ) : Either.left( objective.getValue() ),
++                        null, // Riptide - not written when removing
+                         ScoreboardObjective.HealthDisplay.fromString( objective.getType() ),
+                         (byte) 1, null )
+                 );
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+index 29c70b46eade421a24d637f8ebc9614e42716cda..5f7665986f0f772f0cbd0bed84668d73e332c54d 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+@@ -211,7 +211,11 @@ public class DownstreamBridge extends PacketHandler
+         switch ( objective.getAction() )
+         {
+             case 0:
+-                serverScoreboard.addObjective( new Objective( objective.getName(), ( objective.getValue().isLeft() ) ? objective.getValue().getLeft() : con.getChatSerializer().toString( objective.getValue().getRight() ), objective.getType().toString() ) );
++                // Riptide start - hold scoreboard components
++                Objective newObjective = new Objective( objective.getName(), null, objective.getType().toString() );
++                newObjective.setRawValue( objective.getValue() );
++                serverScoreboard.addObjective( newObjective );
++                // Riptide end
+                 break;
+             case 1:
+                 serverScoreboard.removeObjective( objective.getName() );
+@@ -220,7 +224,7 @@ public class DownstreamBridge extends PacketHandler
+                 Objective oldObjective = serverScoreboard.getObjective( objective.getName() );
+                 if ( oldObjective != null )
+                 {
+-                    oldObjective.setValue( ( objective.getValue().isLeft() ) ? objective.getValue().getLeft() : con.getChatSerializer().toString( objective.getValue().getRight() ) );
++                    oldObjective.setRawValue( objective.getValue() ); // Riptide - hold scoreboard components
+                     oldObjective.setType( objective.getType().toString() );
+                 }
+                 break;
+@@ -294,9 +298,9 @@ public class DownstreamBridge extends PacketHandler
+         {
+             if ( team.getMode() == 0 || team.getMode() == 2 )
+             {
+-                t.setDisplayName( team.getDisplayName().getLeftOrCompute( (component) -> con.getChatSerializer().toString( component ) ) );
+-                t.setPrefix( team.getPrefix().getLeftOrCompute( (component) -> con.getChatSerializer().toString( component ) ) );
+-                t.setSuffix( team.getSuffix().getLeftOrCompute( (component) -> con.getChatSerializer().toString( component ) ) );
++                t.setRawDisplayName( team.getDisplayName() ); // Riptide - hold scoreboard components
++                t.setRawPrefix( team.getPrefix() ); // Riptide - hold scoreboard components
++                t.setRawSuffix( team.getSuffix() ); // Riptide - hold scoreboard components
+                 t.setFriendlyFire( team.getFriendlyFire() );
+                 t.setNameTagVisibility( team.getNameTagVisibility().isLeft() ? team.getNameTagVisibility().getLeft() : team.getNameTagVisibility().getRight().getKey() );
+                 t.setColor( team.getColor().orElse( 0 ) );
