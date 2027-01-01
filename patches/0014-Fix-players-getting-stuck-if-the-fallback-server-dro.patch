@@ -13,7 +13,7 @@ is none left.
 Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/4076
 
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-index 9dfd587d523c35729fc8af1a5edb1057c1f4dd2f..f6ac435c949a093c50524ab01c0a3f64e37074b2 100644
+index f456c1414133f3fc0a31fe3878c28640a804d886..a9b464870515d009d1dbee9884f6d9b3e5c077b2 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 +++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 @@ -147,7 +147,26 @@ public class ServerConnector extends PacketHandler

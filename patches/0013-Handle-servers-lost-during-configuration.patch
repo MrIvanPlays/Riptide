@@ -372,7 +372,7 @@ index 59a6250850996ea62f5abf3b549860cbb9a5738c..bcd9f079d3ce3dc0c497f195424596f6
      private final Unsafe unsafe = new Unsafe()
      {
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-index 22a6cb9eecada458721693091aac35f09cfe58ff..9dfd587d523c35729fc8af1a5edb1057c1f4dd2f 100644
+index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640a804d886 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 +++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 @@ -267,6 +267,8 @@ public class ServerConnector extends PacketHandler
@@ -448,7 +448,7 @@ index 22a6cb9eecada458721693091aac35f09cfe58ff..9dfd587d523c35729fc8af1a5edb1057
          user.setDimensionChange( false );
  
          ServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
-@@ -482,6 +512,13 @@ public class ServerConnector extends PacketHandler
+@@ -487,6 +517,13 @@ public class ServerConnector extends PacketHandler
  
          thisState = State.FINISHED;
  

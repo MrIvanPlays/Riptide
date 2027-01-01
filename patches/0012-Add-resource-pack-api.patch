@@ -1626,7 +1626,7 @@ index 2f309c0a654dfc1f3a4fe0adf6f42e305aefb4b9..59a6250850996ea62f5abf3b549860cb
      private final Unsafe unsafe = new Unsafe()
      {
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-index fdb34a726f427bbf28fb67da51b109224a20a248..22a6cb9eecada458721693091aac35f09cfe58ff 100644
+index fdb34a726f427bbf28fb67da51b109224a20a248..10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 +++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 @@ -342,6 +342,15 @@ public class ServerConnector extends PacketHandler
@@ -1645,13 +1645,18 @@ index fdb34a726f427bbf28fb67da51b109224a20a248..22a6cb9eecada458721693091aac35f0
              }
  
              user.setDimension( login.getDimension() );
-@@ -463,6 +472,10 @@ public class ServerConnector extends PacketHandler
+@@ -463,6 +472,15 @@ public class ServerConnector extends PacketHandler
  
          ServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
          user.setServer( server );
 +        // Riptide start - resource pack api
 +        // the previous server is gone, so are the resource packs it queued, and we did not send yet
 +        user.getResourcePackHandler().dropUnsentServerPacks( server );
++        if ( from != null && user.getPendingConnection().getVersion() < ProtocolConstants.MINECRAFT_1_20_2 )
++        {
++            // No configuration phase (1.20.2+ do it there, see UpstreamBridge), but the respawn closes the prompt too
++            user.getResourcePackHandler().dropUnansweredPacks();
++        }
 +        // Riptide end
          ch.getHandle().pipeline().get( HandlerBoss.class ).setHandler( new DownstreamBridge( bungee, user, server ) );
  
