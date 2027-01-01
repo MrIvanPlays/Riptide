@@ -6,10 +6,10 @@ Subject: [PATCH] Fix getServers() concurrent access
 There is a open PR upstrea, until then this stays here.
 
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-index 584c448ba51bbdcea23e3a4165f02abeef5548d6..b75bb384375bfa1a941bc091b59f71435297009a 100644
+index 59904c9e1f86d9e99d263a0b45df69c190ae6b4a..72012fdaab79f93952e54b6e243b9af8644b7de2 100644
 --- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 +++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-@@ -631,6 +631,7 @@ public class BungeeCord extends ProxyServer
+@@ -630,6 +630,7 @@ public class BungeeCord extends ProxyServer
      @Override
      public ServerInfo getServerInfo(String name)
      {

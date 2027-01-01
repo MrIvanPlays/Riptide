@@ -5,9 +5,18 @@ Subject: [PATCH] Use crumple for compression and encryption
 
 
 diff --git a/pom.xml b/pom.xml
-index 3c2cd1b8618beab235503b9abca1ebd1a8b725c6..88c3f97e5622db507acdc44ba8a5d68ae9e69bd3 100644
+index 3c2cd1b8618beab235503b9abca1ebd1a8b725c6..bbbdbb2bdc4b00a65584a54cdd4c3480f5a59881 100644
 --- a/pom.xml
 +++ b/pom.xml
+@@ -45,7 +45,7 @@
+         <module>query</module>
+         <module>serializer</module>
+         <module>slf4j</module>
+-        <module>native</module>
++        <!-- <module>native</module> --> <!-- Riptide - use crumple -->
+         <module>nbt</module>
+     </modules>
+ 
 @@ -264,6 +264,11 @@
                                  <requireExplicitDependencyScope/>
                                  <enforceBytecodeVersion>
@@ -21,7 +30,7 @@ index 3c2cd1b8618beab235503b9abca1ebd1a8b725c6..88c3f97e5622db507acdc44ba8a5d68a
                                          <ignoreClass>org.jline.terminal.impl.ffm.*</ignoreClass>
                                      </ignoreClasses>
 diff --git a/proxy/pom.xml b/proxy/pom.xml
-index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..c44a9fe70e55c24433d6390f9cc4c667dfd973d1 100644
+index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..cfd533102686c889dc8fb6ef58e5eef631e7fbea 100644
 --- a/proxy/pom.xml
 +++ b/proxy/pom.xml
 @@ -24,6 +24,15 @@
@@ -40,10 +49,18 @@ index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..c44a9fe70e55c24433d6390f9cc4c667
      <dependencies>
          <dependency>
              <groupId>io.netty</groupId>
-@@ -82,6 +91,14 @@
+@@ -76,12 +85,22 @@
              <version>${project.version}</version>
              <scope>compile</scope>
          </dependency>
++        <!-- Riptide start - use crumple
+         <dependency>
+             <groupId>com.mrivanplays</groupId>
+             <artifactId>riptide-native</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
++        -->
 +        <!-- Riptide start - use crumple -->
 +        <dependency>
 +            <groupId>io.papermc.crumple</groupId>
@@ -176,10 +193,10 @@ index 0000000000000000000000000000000000000000..5b04f5da51e7d6398f8076a669792660
 +}
 diff --git a/proxy/src/main/java/com/mrivanplays/riptide/CrumpleCompression.java b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleCompression.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2e78ba63a
+index 0000000000000000000000000000000000000000..9a0cf491244b47c085e2ea05d430430b926c5a71
 --- /dev/null
 +++ b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleCompression.java
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,117 @@
 +/*
 + * Copyright 2026 Ivan Pekov
 + *
@@ -202,6 +219,8 @@ index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2
 +import io.papermc.crumple.CrumpleBuffers;
 +import io.papermc.crumple.compression.CrumpleCompressor;
 +import java.util.zip.DataFormatException;
++import lombok.AccessLevel;
++import lombok.NoArgsConstructor;
 +
 +/**
 + * Compresses and decompresses packets with crumple.
@@ -209,6 +228,7 @@ index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2
 + * Packets are compressed independently of each other, so all connections of an
 + * event loop thread share one compressor instead of each holding native memory.
 + */
++@NoArgsConstructor(access = AccessLevel.PRIVATE)
 +public final class CrumpleCompression
 +{
 +
@@ -226,10 +246,6 @@ index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2
 +            compressor.close();
 +        }
 +    };
-+
-+    private CrumpleCompression()
-+    {
-+    }
 +
 +    /**
 +     * Compresses all of in.
@@ -300,10 +316,10 @@ index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2
 +}
 diff --git a/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..ca3986a40bee557c8a16660c57bf66f5e53e3542
+index 0000000000000000000000000000000000000000..5ff225afd69f7790de70c9ca471efd7814d82032
 --- /dev/null
 +++ b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,75 @@
 +/*
 + * Copyright 2026 Ivan Pekov
 + *
@@ -321,6 +337,8 @@ index 0000000000000000000000000000000000000000..ca3986a40bee557c8a16660c57bf66f5
 + */
 +package com.mrivanplays.riptide;
 +
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
 +import io.papermc.crumple.Crumple;
 +import io.papermc.crumple.CrumpleLoadFailure;
 +import io.papermc.crumple.CrumpleLoadResult;
@@ -356,12 +374,46 @@ index 0000000000000000000000000000000000000000..ca3986a40bee557c8a16660c57bf66f5
 +            }
 +        }
 +    }
++
++    // Copied from net/md_5/bungee/jni/NativeCode.java
++    public static boolean hasDirectBuffers()
++    {
++        ByteBuf directBuffer = null;
++        boolean hasMemoryAddress;
++        try
++        {
++            directBuffer = Unpooled.directBuffer();
++            hasMemoryAddress = directBuffer.hasMemoryAddress();
++        } finally
++        {
++            if ( directBuffer != null )
++            {
++                directBuffer.release();
++            }
++        }
++
++        return hasMemoryAddress;
++    }
 +}
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-index 96e17fda33492a1f92c67daadf0c236690c31b61..584c448ba51bbdcea23e3a4165f02abeef5548d6 100644
+index 96e17fda33492a1f92c67daadf0c236690c31b61..59904c9e1f86d9e99d263a0b45df69c190ae6b4a 100644
 --- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 +++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-@@ -237,13 +237,7 @@ public class BungeeCord extends ProxyServer
+@@ -70,7 +70,6 @@ import net.md_5.bungee.command.ConsoleCommandSender;
+ import net.md_5.bungee.conf.Configuration;
+ import net.md_5.bungee.conf.YamlConfig;
+ import net.md_5.bungee.forge.ForgeConstants;
+-import net.md_5.bungee.jni.NativeCode;
+ import net.md_5.bungee.log.BungeeLogger;
+ import net.md_5.bungee.log.LoggingForwardHandler;
+ import net.md_5.bungee.log.LoggingOutputStream;
+@@ -232,18 +231,12 @@ public class BungeeCord extends ProxyServer
+ 
+         if ( !Boolean.getBoolean( "net.md_5.bungee.native.disable" ) )
+         {
+-            if ( !NativeCode.hasDirectBuffers() )
++            if ( !com.mrivanplays.riptide.CrumpleNatives.hasDirectBuffers() ) // Riptide - use crumple
+             {
                  logger.warning( "Memory addresses are not available in direct buffers" );
              }
  
@@ -519,6 +571,40 @@ index f184069858a0e6758812fe0c58833b5f7f8d28d2..de0eb42aa9169309bed899a0541ae59d
      }
  
      @Override
+diff --git a/native/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java b/proxy/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
+similarity index 71%
+rename from native/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
+rename to proxy/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
+index eb6ff30a3dbef13a996e1a06a83f84c46cd05389..16881a529de951120681451b02a3e43bb4c04995 100644
+--- a/native/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
++++ b/proxy/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
+@@ -1,3 +1,18 @@
++/*
++ * Copyright 2027 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
+ package net.md_5.bungee.jni.cipher;
+ 
+ import io.netty.buffer.ByteBuf;
+@@ -6,6 +21,7 @@ import java.security.GeneralSecurityException;
+ import javax.crypto.SecretKey;
+ import javax.crypto.spec.IvParameterSpec;
+ 
++// Riptide - use crumple, moved from native
+ /**
+  * Class to expose cipher methods from either native or fallback Java cipher.
+  */
 diff --git a/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java b/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java
 index 6429e3954dbb78c9370149589326786c06c6bd45..12e7722b8bfd01acb40e57e37213f128c5b2a74d 100644
 --- a/proxy/src/main/java/net/md_5/bungee/netty/LengthPrependerAndCompressor.java
