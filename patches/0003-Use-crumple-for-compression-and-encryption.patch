@@ -30,7 +30,7 @@ index 3c2cd1b8618beab235503b9abca1ebd1a8b725c6..bbbdbb2bdc4b00a65584a54cdd4c3480
                                          <ignoreClass>org.jline.terminal.impl.ffm.*</ignoreClass>
                                      </ignoreClasses>
 diff --git a/proxy/pom.xml b/proxy/pom.xml
-index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..cfd533102686c889dc8fb6ef58e5eef631e7fbea 100644
+index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..12d907092c5e05c9bbae387e8b5867aa14b5f73f 100644
 --- a/proxy/pom.xml
 +++ b/proxy/pom.xml
 @@ -24,6 +24,15 @@
@@ -49,7 +49,7 @@ index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..cfd533102686c889dc8fb6ef58e5eef6
      <dependencies>
          <dependency>
              <groupId>io.netty</groupId>
-@@ -76,12 +85,22 @@
+@@ -76,12 +85,21 @@
              <version>${project.version}</version>
              <scope>compile</scope>
          </dependency>
@@ -61,7 +61,6 @@ index 2769d8b4e66a9252fa16b309a6862bd41ca9594c..cfd533102686c889dc8fb6ef58e5eef6
              <scope>compile</scope>
          </dependency>
 +        -->
-+        <!-- Riptide start - use crumple -->
 +        <dependency>
 +            <groupId>io.papermc.crumple</groupId>
 +            <artifactId>crumple</artifactId>
@@ -572,32 +571,13 @@ index f184069858a0e6758812fe0c58833b5f7f8d28d2..de0eb42aa9169309bed899a0541ae59d
  
      @Override
 diff --git a/native/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java b/proxy/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
-similarity index 71%
+similarity index 97%
 rename from native/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
 rename to proxy/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
-index eb6ff30a3dbef13a996e1a06a83f84c46cd05389..16881a529de951120681451b02a3e43bb4c04995 100644
+index eb6ff30a3dbef13a996e1a06a83f84c46cd05389..aa8ca30470b295366023161315208620f888a351 100644
 --- a/native/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
 +++ b/proxy/src/main/java/net/md_5/bungee/jni/cipher/BungeeCipher.java
-@@ -1,3 +1,18 @@
-+/*
-+ * Copyright 2027 Ivan Pekov
-+ *
-+ * Licensed under the Apache License, Version 2.0 (the "License");
-+ * you may not use this file except in compliance with the License.
-+ * You may obtain a copy of the License at
-+ *
-+ *     http://www.apache.org/licenses/LICENSE-2.0
-+ *
-+ * Unless required by applicable law or agreed to in writing, software
-+ * distributed under the License is distributed on an "AS IS" BASIS,
-+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-+ * See the License for the specific language governing permissions and
-+ * limitations under the License.
-+ */
- package net.md_5.bungee.jni.cipher;
- 
- import io.netty.buffer.ByteBuf;
-@@ -6,6 +21,7 @@ import java.security.GeneralSecurityException;
+@@ -6,6 +6,7 @@ import java.security.GeneralSecurityException;
  import javax.crypto.SecretKey;
  import javax.crypto.spec.IvParameterSpec;
  
