@@ -1,0 +1,291 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Outfluencer <git@outfluencer.dev>
+Date: Fri, 1 Jan 2027 14:04:54 +0200
+Subject: [PATCH] Optimise Varint21FrameDecoder
+
+Find the end of the packet length with a single ByteBuf#forEachByte and
+read it directly from the buffer, instead of copying it into an array and
+wrapping that in another buffer for every packet.
+
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/3792
+
+Riptide changes: add a test
+
+Co-authored-by: Ivan Pekov <theipproductionstutorials@gmail.com>
+
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/Varint21FrameDecoder.java b/protocol/src/main/java/net/md_5/bungee/protocol/Varint21FrameDecoder.java
+index 277e70e8a2cc2b31c1d5c8422858936058e4b9eb..0715dec53bf3065142503e5f32f94bdacb4a94ba 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/Varint21FrameDecoder.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/Varint21FrameDecoder.java
+@@ -1,7 +1,6 @@
+ package net.md_5.bungee.protocol;
+ 
+ import io.netty.buffer.ByteBuf;
+-import io.netty.buffer.Unpooled;
+ import io.netty.channel.ChannelHandlerContext;
+ import io.netty.handler.codec.ByteToMessageDecoder;
+ import io.netty.handler.codec.CorruptedFrameException;
+@@ -10,6 +9,7 @@ import java.util.List;
+ public class Varint21FrameDecoder extends ByteToMessageDecoder
+ {
+ 
++    private static final io.netty.util.ByteProcessor CONTINUE_BIT_PROCESSOR = value -> value < 0; // Riptide - optimise Varint21FrameDecoder
+     private static boolean DIRECT_WARNING;
+ 
+     @Override
+@@ -25,53 +25,61 @@ public class Varint21FrameDecoder extends ByteToMessageDecoder
+             return;
+         }
+ 
+-        in.markReaderIndex();
+-
+-        final byte[] buf = new byte[ 3 ];
+-        for ( int i = 0; i < buf.length; i++ )
++        // Riptide start - optimise Varint21FrameDecoder
++        int maxVarIntBytes = Math.min( in.readableBytes(), 3 );
++        int endIndex = in.forEachByte( in.readerIndex(), maxVarIntBytes, CONTINUE_BIT_PROCESSOR );
++        if ( endIndex == -1 )
+         {
+-            if ( !in.isReadable() )
++            if ( in.readableBytes() < 3 ) // Not enough bytes for the packet length yet
+             {
+-                in.resetReaderIndex();
+                 return;
+             }
+-
+-            buf[i] = in.readByte();
+-            if ( buf[i] >= 0 )
++            throw new CorruptedFrameException( "length wider than 21-bit" );
++        }
++        int offset = ( endIndex - in.readerIndex() );
++        int length = getVarint( in, offset );
++        if ( length == 0 )
++        {
++            throw new CorruptedFrameException( "Empty packet!" );
++        }
++        int varintLength = offset + 1;
++        if ( in.readableBytes() - varintLength >= length )
++        {
++            in.skipBytes( varintLength );
++            if ( in.hasMemoryAddress() )
++            {
++                out.add( in.readRetainedSlice( length ) );
++            } else
+             {
+-                int length = DefinedPacket.readVarInt( Unpooled.wrappedBuffer( buf ) );
+-                if ( length == 0 )
++                if ( !DIRECT_WARNING )
+                 {
+-                    throw new CorruptedFrameException( "Empty Packet!" );
++                    DIRECT_WARNING = true;
++                    System.out.println( "Netty is not using direct IO buffers." );
+                 }
+ 
+-                if ( in.readableBytes() < length )
+-                {
+-                    in.resetReaderIndex();
+-                    return;
+-                } else
+-                {
+-                    if ( in.hasMemoryAddress() )
+-                    {
+-                        out.add( in.readRetainedSlice( length ) );
+-                    } else
+-                    {
+-                        if ( !DIRECT_WARNING )
+-                        {
+-                            DIRECT_WARNING = true;
+-                            System.out.println( "Netty is not using direct IO buffers." );
+-                        }
+-
+-                        // See https://github.com/SpigotMC/BungeeCord/issues/1717
+-                        ByteBuf dst = ctx.alloc().directBuffer( length );
+-                        in.readBytes( dst );
+-                        out.add( dst );
+-                    }
+-                    return;
+-                }
++                // See https://github.com/SpigotMC/BungeeCord/issues/1717
++                ByteBuf dst = ctx.alloc().directBuffer( length );
++                in.readBytes( dst );
++                out.add( dst );
+             }
+         }
++        // Riptide end
++    }
+ 
+-        throw new CorruptedFrameException( "length wider than 21-bit" );
++    // Riptide start - optimise Varint21FrameDecoder
++    private static int getVarint(ByteBuf in, int offset)
++    {
++        int readerIdx = in.readerIndex();
++        if ( offset == 0 )
++        {
++            return in.getByte( readerIdx );
++        } else if ( offset == 1 )
++        {
++            return in.getByte( readerIdx ) & 0x7F | in.getByte( readerIdx + 1 ) << 7;
++        } else
++        {
++            return in.getByte( readerIdx ) & 0x7F | ( in.getByte( readerIdx + 1 ) & 0x7F ) << 7 | in.getByte( readerIdx + 2 ) << 14;
++        }
+     }
++    // Riptide end
+ }
+diff --git a/protocol/src/test/java/com/mrivanplays/riptide/protocol/Varint21FrameDecoderTest.java b/protocol/src/test/java/com/mrivanplays/riptide/protocol/Varint21FrameDecoderTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab2afe6e130356cd804fccb7dad43524d3cb21b0
+--- /dev/null
++++ b/protocol/src/test/java/com/mrivanplays/riptide/protocol/Varint21FrameDecoderTest.java
+@@ -0,0 +1,151 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol;
++
++import static org.junit.jupiter.api.Assertions.*;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.ByteBufUtil;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.embedded.EmbeddedChannel;
++import io.netty.handler.codec.CorruptedFrameException;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Random;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.Varint21FrameDecoder;
++import org.junit.jupiter.api.Test;
++
++public class Varint21FrameDecoderTest
++{
++
++    private static final int MAX_LENGTH = ( 1 << 21 ) - 1;
++
++    @Test
++    public void testWholeFrames()
++    {
++        Random random = new Random( 1 );
++        for ( int i = 0; i < 50; i++ )
++        {
++            // one and two byte lengths
++            assertFrames( random, 300, Integer.MAX_VALUE );
++        }
++    }
++
++    @Test
++    public void testFragmentedFrames()
++    {
++        Random random = new Random( 2 );
++        for ( int i = 0; i < 50; i++ )
++        {
++            assertFrames( random, 300, 1 );
++            assertFrames( random, 300, 3 );
++            // three byte lengths
++            assertFrames( random, 40000, 5000 );
++        }
++    }
++
++    @Test
++    public void testIncompleteLength()
++    {
++        EmbeddedChannel channel = new EmbeddedChannel( new Varint21FrameDecoder() );
++        // length 16384, one byte at a time
++        assertFalse( channel.writeInbound( bytes( 0x80 ) ) );
++        assertFalse( channel.writeInbound( bytes( 0x80 ) ) );
++        assertFalse( channel.writeInbound( bytes( 0x01 ) ) );
++        assertTrue( channel.writeInbound( Unpooled.directBuffer().writeZero( 16384 ) ) );
++
++        ByteBuf frame = channel.readInbound();
++        assertEquals( 16384, frame.readableBytes() );
++        frame.release();
++        assertFalse( channel.finish() );
++    }
++
++    @Test
++    public void testMaxLength()
++    {
++        EmbeddedChannel channel = new EmbeddedChannel( new Varint21FrameDecoder() );
++        ByteBuf in = Unpooled.directBuffer();
++        DefinedPacket.writeVarInt( MAX_LENGTH, in );
++        assertTrue( channel.writeInbound( in.writeZero( MAX_LENGTH ) ) );
++
++        ByteBuf frame = channel.readInbound();
++        assertEquals( MAX_LENGTH, frame.readableBytes() );
++        frame.release();
++        assertFalse( channel.finish() );
++    }
++
++    @Test
++    public void testInvalidLength()
++    {
++        // wider than 21 bits
++        assertCorrupted( 0xFF, 0xFF, 0xFF );
++        assertCorrupted( 0xFF, 0xFF, 0xFF, 0x01, 0x00 );
++        // empty
++        assertCorrupted( 0x00 );
++        assertCorrupted( 0x80, 0x00 );
++    }
++
++    private static void assertCorrupted(int... values)
++    {
++        EmbeddedChannel channel = new EmbeddedChannel( new Varint21FrameDecoder() );
++        assertThrows( CorruptedFrameException.class, () -> channel.writeInbound( bytes( values ) ) );
++    }
++
++    private static void assertFrames(Random random, int maxLength, int maxFragment)
++    {
++        List<byte[]> frames = new ArrayList<>();
++        ByteBuf in = Unpooled.directBuffer();
++        for ( int i = 0; i < 20; i++ )
++        {
++            byte[] frame = new byte[ 1 + random.nextInt( maxLength ) ];
++            random.nextBytes( frame );
++            frames.add( frame );
++            DefinedPacket.writeVarInt( frame.length, in );
++            in.writeBytes( frame );
++        }
++
++        EmbeddedChannel channel = new EmbeddedChannel( new Varint21FrameDecoder() );
++        while ( in.isReadable() )
++        {
++            int fragment = Math.min( in.readableBytes(), 1 + random.nextInt( maxFragment ) );
++            if ( maxFragment == Integer.MAX_VALUE )
++            {
++                fragment = in.readableBytes();
++            }
++            channel.writeInbound( in.readBytes( fragment ) );
++        }
++        in.release();
++
++        for ( byte[] expected : frames )
++        {
++            ByteBuf frame = channel.readInbound();
++            assertNotNull( frame );
++            assertArrayEquals( expected, ByteBufUtil.getBytes( frame ) );
++            frame.release();
++        }
++        assertFalse( channel.finish() );
++    }
++
++    private static ByteBuf bytes(int... values)
++    {
++        ByteBuf buf = Unpooled.directBuffer();
++        for ( int value : values )
++        {
++            buf.writeByte( value );
++        }
++        return buf;
++    }
++}
