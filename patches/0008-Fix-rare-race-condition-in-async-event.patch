@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 13:33:44 +0200
+Subject: [PATCH] Fix rare race condition in async event
+
+already a pr opened upstream, stays until it is merged
+
+diff --git a/api/src/main/java/net/md_5/bungee/api/event/AsyncEvent.java b/api/src/main/java/net/md_5/bungee/api/event/AsyncEvent.java
+index cf85ca06d75ca4f5fa0d9b82717e85c50087456a..23de51c58da75e0064b6a4c45ab710c5fa519e91 100644
+--- a/api/src/main/java/net/md_5/bungee/api/event/AsyncEvent.java
++++ b/api/src/main/java/net/md_5/bungee/api/event/AsyncEvent.java
+@@ -29,17 +29,17 @@ public class AsyncEvent<T> extends Event
+     private final Callback<T> done;
+     private final Map<Plugin, AtomicInteger> intents = new ConcurrentHashMap<>();
+     private final AtomicBoolean fired = new AtomicBoolean();
+-    private final AtomicInteger latch = new AtomicInteger();
++    private final AtomicInteger latch = new AtomicInteger( 1 ); // Riptide - fix rare race condition
+ 
+     @Override
+     @SuppressWarnings("unchecked")
+     public void postCall()
+     {
+-        if ( latch.get() == 0 )
++        fired.set( true ); // Riptide - fix rare race condition
++        if ( latch.decrementAndGet() == 0 ) // Riptide - fix rare race condition
+         {
+             done.done( (T) this, null );
+         }
+-        fired.set( true );
+     }
+ 
+     /**
+@@ -79,7 +79,7 @@ public class AsyncEvent<T> extends Event
+         Preconditions.checkState( intentCount != null && intentCount.get() > 0, "Plugin %s has not registered intents for event %s", plugin, this );
+ 
+         intentCount.decrementAndGet();
+-        if ( fired.get() )
++        if ( true ) // Riptide - fix rare race condition
+         {
+             if ( latch.decrementAndGet() == 0 )
+             {
