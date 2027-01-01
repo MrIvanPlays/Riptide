@@ -1,0 +1,701 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: andrewkm <1013725+andrewkm@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 15:00:16 +0200
+Subject: [PATCH] Handle servers lost during configuration
+
+If a server was lost while it configured the client, the next one waited for
+an acknowledgement the client never sends, until the player timed out. Let
+the next server continue the configuration instead, and hold registries and
+tags back until the end, as the client would mix those of both servers.
+
+Try every server only once until the player is in game, so two failing
+servers do not send the player back and forth forever.
+
+Upstream issue: https://github.com/SpigotMC/BungeeCord/issues/4060
+
+Riptide changes:
+- The client accepts one code of conduct per configuration, so end the
+  current one and start another if one was shown already, based on
+  https://github.com/SpigotMC/BungeeCord/pull/4071.
+- Drop late answers to known packs or a code of conduct of the previous
+  server, the next one would kick the player for them.
+- If the server is lost while the resource pack of the proxy loads, the next
+  one waits for it too, instead of offering it again.
+
+Co-authored-by: Janmm14 <gitconfig1@janmm14.de>
+Co-authored-by: Ivan Pekov <theipproductionstutorials@gmail.com>
+
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/AcceptCodeOfConduct.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/AcceptCodeOfConduct.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2b07459843fd5df0d5e186bb6016646f84a2c5a4
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/AcceptCodeOfConduct.java
+@@ -0,0 +1,47 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++/**
++ * Tells the server that the player accepted its code of conduct (1.21.9+).
++ * <p>
++ * Based on https://github.com/SpigotMC/BungeeCord/pull/4071 by Janmm14
++ */
++@Data
++@NoArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class AcceptCodeOfConduct extends DefinedPacket
++{
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++}
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/CodeOfConduct.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/CodeOfConduct.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..b55ce714e7470e160c5788d7255fefe14d6805b8
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/CodeOfConduct.java
+@@ -0,0 +1,48 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++/**
++ * Asks the client to accept a code of conduct (1.21.9+), the text is not read.
++ * <p>
++ * Based on https://github.com/SpigotMC/BungeeCord/pull/4071 by Janmm14
++ */
++@Data
++@NoArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class CodeOfConduct extends DefinedPacket
++{
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        buf.skipBytes( buf.readableBytes() );
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++}
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/RegistryData.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/RegistryData.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..da7ea3adfeccfbec79406a5e7316fa05ee86531c
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/RegistryData.java
+@@ -0,0 +1,58 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++/**
++ * The entries of a registry (1.20.5+), which are kept as raw bytes.
++ * <p>
++ * Originally by andrewkm in
++ * https://github.com/SpigotMC/BungeeCord/issues/4060
++ */
++@Data
++@NoArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class RegistryData extends DefinedPacket
++{
++
++    private byte[] data;
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        data = new byte[ buf.readableBytes() ];
++        buf.readBytes( data );
++    }
++
++    @Override
++    public void write(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        buf.writeBytes( data );
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++}
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/UpdateTags.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/UpdateTags.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..11d763de4cd72d0a1fbdb8bf7c1c5c46c4dedd1e
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/UpdateTags.java
+@@ -0,0 +1,58 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++/**
++ * The tags of all registries (1.20.5+), which are kept as raw bytes.
++ * <p>
++ * Originally by andrewkm in
++ * https://github.com/SpigotMC/BungeeCord/issues/4060
++ */
++@Data
++@NoArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class UpdateTags extends DefinedPacket
++{
++
++    private byte[] data;
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        data = new byte[ buf.readableBytes() ];
++        buf.readBytes( data );
++    }
++
++    @Override
++    public void write(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        buf.writeBytes( data );
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++}
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java b/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java
+index 8e4e865b7dae2bad68f9b3d9f7a740e115678485..e6932252bf4991d95d3d854b84b6b206aab4403d 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java
+@@ -327,4 +327,22 @@ public abstract class AbstractPacketHandler
+     public void handle(KnownPacks knownPacks) throws Exception
+     {
+     }
++
++    // Riptide start - handle servers lost during configuration
++    public void handle(com.mrivanplays.riptide.protocol.packet.RegistryData registryData) throws Exception
++    {
++    }
++
++    public void handle(com.mrivanplays.riptide.protocol.packet.UpdateTags updateTags) throws Exception
++    {
++    }
++
++    public void handle(com.mrivanplays.riptide.protocol.packet.CodeOfConduct codeOfConduct) throws Exception
++    {
++    }
++
++    public void handle(com.mrivanplays.riptide.protocol.packet.AcceptCodeOfConduct acceptCodeOfConduct) throws Exception
++    {
++    }
++    // Riptide end
+ }
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java b/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java
+index 89ba403be56fa72c78a83b6c110c6152eb5a8203..900c3334fdc524095d6e8b0642f6f0ab76c1fc97 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java
+@@ -1111,6 +1111,26 @@ public enum Protocol
+                     map( ProtocolConstants.MINECRAFT_1_20_5, 0x09 )
+             );
+             // Riptide end
++            // Riptide start - handle servers lost during configuration
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.RegistryData.class,
++                    com.mrivanplays.riptide.protocol.packet.RegistryData::new,
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x07 )
++            );
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.UpdateTags.class,
++                    com.mrivanplays.riptide.protocol.packet.UpdateTags::new,
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x0D ),
++                    map( ProtocolConstants.MINECRAFT_26_3, 0x0E )
++            );
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.CodeOfConduct.class,
++                    com.mrivanplays.riptide.protocol.packet.CodeOfConduct::new,
++                    RegisterType.DECODE,
++                    map( ProtocolConstants.MINECRAFT_1_21_9, 0x13 ),
++                    map( ProtocolConstants.MINECRAFT_26_3, 0x14 )
++            );
++            // Riptide end
+ 
+             TO_SERVER.registerPacket(
+                     ClientSettings.class,
+@@ -1140,6 +1160,20 @@ public enum Protocol
+                     map( ProtocolConstants.MINECRAFT_1_20_2, 0x03 ),
+                     map( ProtocolConstants.MINECRAFT_1_20_5, 0x04 )
+             );
++            // Riptide start - handle servers lost during configuration
++            TO_SERVER.registerPacket(
++                    KnownPacks.class,
++                    KnownPacks::new,
++                    RegisterType.DECODE,
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x07 )
++            );
++            TO_SERVER.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.AcceptCodeOfConduct.class,
++                    com.mrivanplays.riptide.protocol.packet.AcceptCodeOfConduct::new,
++                    RegisterType.DECODE,
++                    map( ProtocolConstants.MINECRAFT_1_21_9, 0x09 )
++            );
++            // Riptide end
+             TO_SERVER.registerPacket(
+                     CustomClickAction.class,
+                     CustomClickAction::new,
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/packet/KnownPacks.java b/protocol/src/main/java/net/md_5/bungee/protocol/packet/KnownPacks.java
+index f14282b49878bf82d12f348c28631839a3381ac5..b3307ff9b71cc925ffa62ef1495ee8c9b036d50c 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/packet/KnownPacks.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/packet/KnownPacks.java
+@@ -25,7 +25,8 @@ public class KnownPacks extends DefinedPacket
+     public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
+     {
+         int amount = readVarInt( buf );
+-        Preconditions.checkState( amount >= 0 && ( direction == ProtocolConstants.Direction.TO_CLIENT || amount <= 64 ), "invalid known packs amount" );
++        // Riptide - handle servers lost during configuration, which reads the answers of clients too. Vanilla allows 64, mod loaders 1024
++        Preconditions.checkState( amount >= 0 && ( direction == ProtocolConstants.Direction.TO_CLIENT || amount <= 1024 ), "invalid known packs amount" ); // Riptide
+         List<KnownPack> packs = new ArrayList<>( amount );
+         for ( int i = 0; i < amount; i++ )
+         {
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
+index 59a6250850996ea62f5abf3b549860cbb9a5738c..bcd9f079d3ce3dc0c497f195424596f6719368ea 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
+@@ -43,6 +43,13 @@ public class ServerConnection implements Server
+     @Getter
+     private final java.util.Set<java.util.UUID> offeredPacks = new java.util.HashSet<>();
+     // Riptide end
++    // Riptide start - handle servers lost during configuration
++    /**
++     * Registry entries and tags, held until the server ends the configuration.
++     */
++    @Getter
++    private final Queue<DefinedPacket> registryPackets = new ArrayDeque<>();
++    // Riptide end
+ 
+     private final Unsafe unsafe = new Unsafe()
+     {
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+index 22a6cb9eecada458721693091aac35f09cfe58ff..9dfd587d523c35729fc8af1a5edb1057c1f4dd2f 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+@@ -267,6 +267,8 @@ public class ServerConnector extends PacketHandler
+ 
+     public static void handleLogin(ProxyServer bungee, ChannelWrapper ch, UserConnection user, BungeeServerInfo target, ForgeServerHandler handshakeHandler, ServerConnection server, Login login) throws Exception
+     {
++        user.setServerJoinQueue( null ); // Riptide - handle servers lost during configuration, all servers can be tried again once in game
++
+         ServerConnectedEvent event = new ServerConnectedEvent( user, server );
+         bungee.getPluginManager().callEvent( event );
+ 
+@@ -428,10 +430,27 @@ public class ServerConnector extends PacketHandler
+             return;
+         }
+ 
++        boolean configure = false; // Riptide - handle servers lost during configuration
+         if ( user.getPendingConnection().getVersion() >= ProtocolConstants.MINECRAFT_1_20_2 )
+         {
+             if ( user.getServer() != null )
+             {
++                // Riptide start - handle servers lost during configuration
++                if ( user.getCh().getEncodeProtocol() == Protocol.CONFIGURATION && user.getCh().getDecodeProtocol() == Protocol.CONFIGURATION )
++                {
++                    // the client only accepts one code of conduct per configuration and needs all registries to end it, tags are sent last
++                    if ( user.getCodeOfConductServer() != null && user.getServer().getRegistryPackets().stream().anyMatch( com.mrivanplays.riptide.protocol.packet.UpdateTags.class::isInstance ) )
++                    {
++                        user.finishConfiguration();
++                    } else
++                    {
++                        // the client will not acknowledge this phase again, continue where the old server stopped
++                        server.setFirstLogin( user.getServer().isFirstLogin() );
++                        configure = true;
++                    }
++                }
++                // Riptide end
++
+                 if ( user.getCh().getEncodeProtocol() != Protocol.CONFIGURATION )
+                 {
+                     if ( user.isBundling() )
+@@ -439,7 +458,12 @@ public class ServerConnector extends PacketHandler
+                         user.toggleBundling();
+                         user.unsafe().sendPacket( new BundleDelimiter() );
+                     }
+-                    user.unsafe().sendPacket( new StartConfiguration() );
++                    // Riptide start - handle servers lost during configuration, UpstreamBridge sends it once the client has ended the previous one
++                    if ( user.getCh().getDecodeProtocol() != Protocol.CONFIGURATION )
++                    {
++                        user.unsafe().sendPacket( new StartConfiguration() );
++                    }
++                    // Riptide end
+                 }
+             } else
+             {
+@@ -460,6 +484,12 @@ public class ServerConnector extends PacketHandler
+         // Remove from old servers
+         if ( user.getServer() != null )
+         {
++            // Riptide start - handle servers lost during configuration, keep the queue after a loss as this server can be lost too
++            if ( !user.getServer().isObsolete() )
++            {
++                user.setServerJoinQueue( null );
++            }
++            // Riptide end
+             user.getServer().disconnect( "Quitting" );
+         }
+ 
+@@ -467,7 +497,7 @@ public class ServerConnector extends PacketHandler
+         // TODO: Move this to the connected() method of DownstreamBridge
+         target.addPlayer( user );
+         user.getPendingConnects().remove( target );
+-        user.setServerJoinQueue( null );
++        // Riptide - handle servers lost during configuration, the queue is reset in handleLogin
+         user.setDimensionChange( false );
+ 
+         ServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
+@@ -482,6 +512,13 @@ public class ServerConnector extends PacketHandler
+ 
+         thisState = State.FINISHED;
+ 
++        // Riptide start - handle servers lost during configuration
++        if ( configure )
++        {
++            net.md_5.bungee.connection.UpstreamBridge.configureServer( user );
++        }
++        // Riptide end
++
+         throw CancelSendSignal.INSTANCE;
+     }
+ 
+diff --git a/proxy/src/main/java/net/md_5/bungee/UserConnection.java b/proxy/src/main/java/net/md_5/bungee/UserConnection.java
+index 833c9b16490013ca79ddd64544c6adece6b94a66..7ae26fe663fa14f75b37caa5de3ff35f1bfffb9d 100644
+--- a/proxy/src/main/java/net/md_5/bungee/UserConnection.java
++++ b/proxy/src/main/java/net/md_5/bungee/UserConnection.java
+@@ -149,6 +149,8 @@ public final class UserConnection implements ProxiedPlayer
+     @Getter
+     @Setter
+     private com.mrivanplays.riptide.connection.pack.ResourcePackHandler resourcePackHandler;
++    // handle servers lost during configuration: the next server waits for the same offer
++    private CompletableFuture<Void> configuredResourcePack;
+     // Riptide end
+     @Getter
+     @Setter
+@@ -170,6 +172,19 @@ public final class UserConnection implements ProxiedPlayer
+     private ForgeServerHandler forgeServerHandler;
+     /*========================================================================*/
+     private final Queue<DefinedPacket> packetQueue = new ArrayDeque<>();
++    // Riptide start - handle servers lost during configuration
++    /**
++     * Servers whose known packs the client has yet to answer, in order.
++     */
++    @Getter
++    private final Queue<ServerConnection> knownPacksRequests = new ArrayDeque<>();
++    /**
++     * The server whose code of conduct was shown in the current configuration.
++     */
++    @Getter
++    @Setter
++    private ServerConnection codeOfConductServer;
++    // Riptide end
+     private final Unsafe unsafe = new Unsafe()
+     {
+         @Override
+@@ -229,7 +244,8 @@ public final class UserConnection implements ProxiedPlayer
+                 return;
+             }
+             Protocol encodeProtocol = ch.getEncodeProtocol();
+-            if ( !encodeProtocol.TO_CLIENT.hasPacket( packet.getClass(), getPendingConnection().getVersion() ) )
++            // Riptide - handle servers lost during configuration, do not send game packets in between two configurations
++            if ( isBetweenConfigurations() || !encodeProtocol.TO_CLIENT.hasPacket( packet.getClass(), getPendingConnection().getVersion() ) )
+             {
+                 // we should limit this so bad api usage won't oom the server.
+                 Preconditions.checkState( packetQueue.size() <= 4096, "too many queued packets" );
+@@ -241,6 +257,30 @@ public final class UserConnection implements ProxiedPlayer
+         } );
+     }
+ 
++    // Riptide start - handle servers lost during configuration
++    // the client was told to end the configuration of a server which it has lost or left since
++    private boolean isBetweenConfigurations()
++    {
++        return server != null && ch.getEncodeProtocol() == Protocol.GAME && ch.getDecodeProtocol() == Protocol.CONFIGURATION
++                && ( server.isObsolete() || ( server.isConnected() && server.getCh().getEncodeProtocol() == Protocol.LOGIN ) );
++    }
++
++    /**
++     * Sends the held registry entries and tags of the current server, followed
++     * by the end of the configuration.
++     */
++    public void finishConfiguration()
++    {
++        DefinedPacket packet;
++        while ( ( packet = server.getRegistryPackets().poll() ) != null )
++        {
++            unsafe().sendPacket( packet );
++        }
++        codeOfConductServer = null;
++        unsafe().sendPacket( new net.md_5.bungee.protocol.packet.FinishConfiguration() );
++    }
++    // Riptide end
++
+     public void sendQueuedPackets()
+     {
+         ch.scheduleIfNecessary( () ->
+@@ -873,6 +913,11 @@ public final class UserConnection implements ProxiedPlayer
+ 
+     public CompletableFuture<Void> queueConfiguredResourcePack() // the bungee configured resource pack
+     {
++        // handle servers lost during configuration, do not offer it again
++        if ( configuredResourcePack != null )
++        {
++            return configuredResourcePack;
++        }
+         String url = bungee.getConfig().getResourcePack();
+         if ( url == null || url.isEmpty() )
+         {
+@@ -888,7 +933,8 @@ public final class UserConnection implements ProxiedPlayer
+         // stable id, same as vanilla does for the server.properties pack
+         UUID id = UUID.nameUUIDFromBytes( url.getBytes( java.nio.charset.StandardCharsets.UTF_8 ) );
+         com.mrivanplays.riptide.api.ResourcePackInfo info = new com.mrivanplays.riptide.api.ResourcePackInfo( id, url, bungee.getConfig().getResourcePackPromptMessage(), bungee.getConfig().isResourcePackForced(), hash );
+-        return resourcePackHandler.queueResourcePack( info, null );
++        configuredResourcePack = resourcePackHandler.queueResourcePack( info, null );
++        return configuredResourcePack;
+     }
+ 
+     @Override
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+index ecc8c1f250582755cd187c3e2d191eaf472dccec..7e327cfa6f42777a1bf754c792e2f4df52b19bba 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+@@ -915,7 +915,7 @@ public class DownstreamBridge extends PacketHandler
+     {
+         Runnable finish = () ->
+         {
+-            con.unsafe().sendPacket( finishConfiguration );
++            con.finishConfiguration(); // Riptide - handle servers lost during configuration
+             con.sendQueuedPackets();
+         };
+         // fire the event here as we can keep the connection alive pre 1.20.5.
+@@ -936,10 +936,45 @@ public class DownstreamBridge extends PacketHandler
+     {
+         // call PlayerConfiguration event here.
+         // For older clients its called when FinishConfiguration is received.
+-        callConfigEvent( () -> con.unsafe().sendPacket( knownPacks ) );
++        // Riptide start - handle servers lost during configuration
++        callConfigEvent( () ->
++        {
++            con.getKnownPacksRequests().add( server );
++            con.unsafe().sendPacket( knownPacks );
++        } );
++        // Riptide end
++        throw CancelSendSignal.INSTANCE;
++    }
++
++    // Riptide start - handle servers lost during configuration
++    @Override
++    public void handle(com.mrivanplays.riptide.protocol.packet.RegistryData registryData) throws Exception
++    {
++        // held until the end, the client would mix the entries with those of the next server if this one is lost
++        server.getRegistryPackets().add( registryData );
++        throw CancelSendSignal.INSTANCE;
++    }
++
++    @Override
++    public void handle(com.mrivanplays.riptide.protocol.packet.UpdateTags updateTags) throws Exception
++    {
++        server.getRegistryPackets().add( updateTags );
+         throw CancelSendSignal.INSTANCE;
+     }
+ 
++    @Override
++    public void handle(com.mrivanplays.riptide.protocol.packet.CodeOfConduct codeOfConduct) throws Exception
++    {
++        if ( con.getCodeOfConductServer() != null )
++        {
++            // the client disconnects on a second one with a less helpful message
++            con.disconnect( "The previous server was lost while you were joining, please reconnect." );
++            throw CancelSendSignal.INSTANCE;
++        }
++        con.setCodeOfConductServer( server );
++    }
++    // Riptide end
++
+     @Override
+     public void handle(BundleDelimiter bundleDelimiter) throws Exception
+     {
+@@ -1023,7 +1058,7 @@ public class DownstreamBridge extends PacketHandler
+     private void callConfigEvent(Runnable runnable)
+     {
+         boolean firstLogin = server.isFirstLogin(); // Riptide - resource pack api
+-        server.setFirstLogin( false );
++        // Riptide - handle servers lost during configuration, reset after the event as the next server has to do all of this again if this one is lost
+ 
+         // Riptide start - resource pack api
+         Runnable callEvent = () ->
+@@ -1031,7 +1066,11 @@ public class DownstreamBridge extends PacketHandler
+             PlayerConfigurationEvent event = new PlayerConfigurationEvent(
+                     con,
+                     firstLogin ? PlayerConfigurationEvent.Reason.LOGIN : PlayerConfigurationEvent.Reason.RECONFIGURE,
+-                    eventLoopCallback( (result, error) -> runnable.run() )
++                    eventLoopCallback( (result, error) ->
++                    {
++                        server.setFirstLogin( false );
++                        runnable.run();
++                    } )
+             );
+             bungee.getPluginManager().callEvent( event );
+         };
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
+index 0d806746fc25594ce3331d463c9c6d73c42000bc..8c6e615ebd0fcf2305f8a9a3a9b462da2b58ff46 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
+@@ -100,6 +100,13 @@ public class UpstreamBridge extends PacketHandler
+     public boolean shouldHandle(PacketWrapper packet) throws Exception
+     {
+         ServerConnection server = con.getServer();
++        // Riptide start - handle servers lost during configuration, its answers must not reach the next server, which would kick the player
++        if ( ( packet.packet instanceof net.md_5.bungee.protocol.packet.KnownPacks && con.getKnownPacksRequests().poll() != server )
++                || ( packet.packet instanceof com.mrivanplays.riptide.protocol.packet.AcceptCodeOfConduct && con.getCodeOfConductServer() != server ) )
++        {
++            return false;
++        }
++        // Riptide end
+         if ( server != null && server.isConnected() )
+         {
+             Protocol serverEncode = server.getCh().getEncodeProtocol();
+@@ -341,7 +348,7 @@ public class UpstreamBridge extends PacketHandler
+         }
+ 
+         con.getServer().setFirstLogin( true );
+-        configureServer();
++        configureServer( con ); // Riptide - handle servers lost during configuration
+     }
+ 
+     @Override
+@@ -357,11 +364,29 @@ public class UpstreamBridge extends PacketHandler
+     public void handle(StartConfiguration startConfiguration) throws Exception
+     {
+         con.getResourcePackHandler().dropUnansweredPacks(); // Riptide - resource pack api
+-        configureServer();
++        configureServer( con ); // Riptide - handle servers lost during configuration
++    }
++
++    // Riptide start - handle servers lost during configuration
++    @Override
++    public void handle(net.md_5.bungee.protocol.packet.FinishConfiguration finishConfiguration) throws Exception
++    {
++        ServerConnection server = con.getServer();
++        if ( server.isConnected() && server.getCh().getEncodeProtocol() == Protocol.LOGIN )
++        {
++            // the answer to a server that was left, the new one has to configure the client again
++            con.unsafe().sendPacket( new StartConfiguration() );
++            throw CancelSendSignal.INSTANCE;
++        }
+     }
+ 
+-    private void configureServer()
++    public static void configureServer(UserConnection con)
+     {
++        if ( !con.getServer().isConnected() )
++        {
++            return;
++        }
++        // Riptide end
+         ChannelWrapper ch = con.getServer().getCh();
+         if ( ch.getDecodeProtocol() == Protocol.LOGIN )
+         {

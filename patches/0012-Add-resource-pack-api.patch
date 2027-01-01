@@ -1,0 +1,2022 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 14:52:41 +0200
+Subject: [PATCH] Add resource pack api
+
+Let plugins offer, remove and track resource packs, and add a resource pack
+of the proxy itself to the config (resource_pack, resource_pack_sha1,
+resource_pack_forced and resource_pack_prompt_message).
+
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/3252
+
+Riptide changes:
+- Drop offers whose prompt is still open when a configuration starts. The
+  client closes it without an answer, and the next server would wait forever
+  if it offers the same pack.
+- Do not forward answers to packs the current server has never offered, also
+  if the pack was removed before, as servers kick the player for them.
+- Do not disconnect the player if a server sends an invalid hash.
+
+Co-authored-by: Mystiflow <mystiflow@gmail.com>
+
+diff --git a/api/src/main/java/com/mrivanplays/riptide/api/ResourcePackInfo.java b/api/src/main/java/com/mrivanplays/riptide/api/ResourcePackInfo.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f254154e1c332095f02e240f848b8b0cbdfadce
+--- /dev/null
++++ b/api/src/main/java/com/mrivanplays/riptide/api/ResourcePackInfo.java
+@@ -0,0 +1,101 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.api;
++
++import java.util.UUID;
++import lombok.Data;
++import net.md_5.bungee.api.chat.BaseComponent;
++
++/**
++ * Represents the information for a resource pack to apply that can be sent to the client.
++ */
++@Data
++public final class ResourcePackInfo
++{
++
++    /**
++     * Unique id of the resource pack. 1.20.3+ required
++     */
++    private final UUID id;
++    /**
++     * The link the resource pack can be found at.
++     */
++    private final String url;
++    /**
++     * The message that is displayed when the client is prompted for a resource pack. 1.17+ only.
++     */
++    private final BaseComponent prompt;
++    /**
++     * Whether to force acceptance of this resource pack. 1.17+ only
++     */
++    private final boolean shouldForce;
++    /**
++     * The SHA-1 hash of the resource pack. If the hash is not set, the client will always download from the
++     * specified url, no matter whether the resource pack is cached.
++     */
++    private final byte[] hash;
++    /**
++     * Get the origin of this resource pack.
++     */
++    private final Origin origin;
++    /**
++     * Get the original origin of this resource pack. This is needed in order to compute whether to send responses to
++     * the downstream server.
++     */
++    private final Origin originalOrigin;
++
++    public ResourcePackInfo(UUID id, String url, byte[] hash)
++    {
++        this( id, url, null, false, hash );
++    }
++
++    public ResourcePackInfo(UUID id, String url, BaseComponent prompt, boolean shouldForce, byte[] hash)
++    {
++        this( id, url, prompt, shouldForce, hash, Origin.PROXY_PLUGIN, Origin.PROXY_PLUGIN );
++    }
++
++    /**
++     * @param id id
++     * @param url url
++     * @param prompt prompt
++     * @param shouldForce should force
++     * @param hash hash
++     * @param origin origin
++     * @param originalOrigin original origin
++     * @deprecated internal use only
++     */
++    @Deprecated
++    public ResourcePackInfo(UUID id, String url, BaseComponent prompt, boolean shouldForce, byte[] hash, Origin origin, Origin originalOrigin)
++    {
++        this.id = id;
++        this.url = url;
++        this.prompt = prompt;
++        this.shouldForce = shouldForce;
++        this.hash = hash;
++        this.origin = origin;
++        this.originalOrigin = originalOrigin;
++    }
++
++    /**
++     * Represents the origin (from whom this resource pack info came to existence).
++     */
++    public enum Origin
++    {
++        PROXY_PLUGIN,
++        DOWNSTREAM_SERVER
++    }
++
++}
+diff --git a/api/src/main/java/com/mrivanplays/riptide/api/event/PlayerResourcePackStatusEvent.java b/api/src/main/java/com/mrivanplays/riptide/api/event/PlayerResourcePackStatusEvent.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfae899f6c58dba81a01b5ee8e7879cede836cdb
+--- /dev/null
++++ b/api/src/main/java/com/mrivanplays/riptide/api/event/PlayerResourcePackStatusEvent.java
+@@ -0,0 +1,119 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.api.event;
++
++import com.mrivanplays.riptide.api.ResourcePackInfo;
++import java.util.UUID;
++import lombok.EqualsAndHashCode;
++import lombok.Getter;
++import lombok.Setter;
++import lombok.ToString;
++import net.md_5.bungee.api.connection.ProxiedPlayer;
++import net.md_5.bungee.api.plugin.Event;
++
++/**
++ * Called when the status of a resource pack sent to the player, either by a plugin or a server, is changed. Depending
++ * on the result, the player may be kicked from the server.
++ */
++@Getter
++@ToString
++@EqualsAndHashCode(callSuper = false)
++public class PlayerResourcePackStatusEvent extends Event
++{
++
++    /**
++     * The player affected by the change.
++     */
++    private final ProxiedPlayer player;
++    /**
++     * The resource pack id. Might be null depending on the client version.
++     */
++    private final UUID resourcePackId;
++    /**
++     * The new status of the resource pack
++     */
++    private final Status status;
++    /**
++     * The {@link ResourcePackInfo pack info} this response is for. Might be null depending on the client version.
++     */
++    private final ResourcePackInfo packInfo;
++
++    /**
++     * Whether to overwrite kick, resulting from {@link ResourcePackInfo#isShouldForce()} being true. Setting it to
++     * <code>true</code> will result in the player not being kicked (only for client versions older than 1.17).
++     */
++    @Setter
++    private boolean overwriteKick;
++
++    public PlayerResourcePackStatusEvent(ProxiedPlayer player, UUID resourcePackId, Status status, ResourcePackInfo packInfo)
++    {
++        this.player = player;
++        this.resourcePackId = resourcePackId == null ? ( packInfo != null ? packInfo.getId() : null ) : resourcePackId;
++        this.status = status;
++        this.packInfo = packInfo;
++    }
++
++    /**
++     * Represents the possible statuses for the resource pack.
++     */
++    public enum Status
++    {
++        /**
++         * The resource pack was applied successfully.
++         */
++        SUCCESSFUL,
++        /**
++         * The player declined to download the resource pack.
++         */
++        DECLINED,
++        /**
++         * The player could not download the resource pack.
++         */
++        FAILED_DOWNLOAD,
++        /**
++         * The player has accepted the resource pack and is now downloading it.
++         */
++        ACCEPTED,
++        /**
++         * The player has downloaded the resource pack.
++         */
++        DOWNLOADED,
++        /**
++         * The URL of the resource pack failed to load.
++         */
++        INVALID_URL,
++        /**
++         * The player failed to reload the resource pack.
++         */
++        FAILED_RELOAD,
++        /**
++         * The resource pack was discarded.
++         */
++        DISCARDED;
++
++        /**
++         * Check whether the status is intermediate, meaning the player has either accepted or downloaded the
++         * resource pack.
++         *
++         * @return <code>true</code> if intermediate, <code>false</code> otherwise
++         */
++        public boolean isIntermediate()
++        {
++            return this == ACCEPTED || this == DOWNLOADED;
++        }
++    }
++
++}
+diff --git a/api/src/main/java/com/mrivanplays/riptide/api/event/ServerResourcePackRemoveEvent.java b/api/src/main/java/com/mrivanplays/riptide/api/event/ServerResourcePackRemoveEvent.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4614ddd198b5025e98ef13f0a8df488ea6cf0b0
+--- /dev/null
++++ b/api/src/main/java/com/mrivanplays/riptide/api/event/ServerResourcePackRemoveEvent.java
+@@ -0,0 +1,50 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.api.event;
++
++import java.util.UUID;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import net.md_5.bungee.api.config.ServerInfo;
++import net.md_5.bungee.api.connection.ProxiedPlayer;
++import net.md_5.bungee.api.plugin.Cancellable;
++import net.md_5.bungee.api.plugin.Event;
++
++/**
++ * Called when the server the player is connected to tries to remove a resource pack.
++ */
++@Data
++@EqualsAndHashCode(callSuper = false)
++public class ServerResourcePackRemoveEvent extends Event implements Cancellable
++{
++
++    /**
++     * Cancelled status.
++     */
++    private boolean cancelled;
++    /**
++     * The player the server sends the removal to.
++     */
++    private final ProxiedPlayer player;
++    /**
++     * The server sending the removal.
++     */
++    private final ServerInfo server;
++    /**
++     * The resource pack id. May be null if the server is trying to remove all the resource packs.
++     */
++    private final UUID packId;
++}
+diff --git a/api/src/main/java/com/mrivanplays/riptide/api/event/ServerResourcePackSendEvent.java b/api/src/main/java/com/mrivanplays/riptide/api/event/ServerResourcePackSendEvent.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..84cbd123c6abb738a7d7ccf6cd497cef1a89d085
+--- /dev/null
++++ b/api/src/main/java/com/mrivanplays/riptide/api/event/ServerResourcePackSendEvent.java
+@@ -0,0 +1,62 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.api.event;
++
++import com.mrivanplays.riptide.api.ResourcePackInfo;
++import lombok.EqualsAndHashCode;
++import lombok.Getter;
++import lombok.Setter;
++import lombok.ToString;
++import net.md_5.bungee.api.config.ServerInfo;
++import net.md_5.bungee.api.connection.ProxiedPlayer;
++import net.md_5.bungee.api.plugin.Cancellable;
++import net.md_5.bungee.api.plugin.Event;
++
++/**
++ * Called when the server the player is connected to sends a resource pack.
++ */
++@Getter
++@Setter
++@ToString
++@EqualsAndHashCode(callSuper = false)
++public class ServerResourcePackSendEvent extends Event implements Cancellable
++{
++
++    /**
++     * Cancelled status
++     */
++    private boolean cancelled;
++    /**
++     * The resource pack info to send.
++     */
++    private ResourcePackInfo packInfo;
++    /**
++     * The player the server sends the resource pack to.
++     */
++    private final ProxiedPlayer player;
++    /**
++     * The server sending the resource pack.
++     */
++    private final ServerInfo server;
++
++    public ServerResourcePackSendEvent(ResourcePackInfo packInfo, ProxiedPlayer player, ServerInfo server)
++    {
++        this.packInfo = packInfo;
++        this.player = player;
++        this.server = server;
++    }
++
++}
+diff --git a/api/src/main/java/net/md_5/bungee/api/ProxyConfig.java b/api/src/main/java/net/md_5/bungee/api/ProxyConfig.java
+index 2e41b4c487bdba2d2ee2c208197bba49e004df77..26bf2db3782c47b33511d3a834f1ce096a4498b7 100644
+--- a/api/src/main/java/net/md_5/bungee/api/ProxyConfig.java
++++ b/api/src/main/java/net/md_5/bungee/api/ProxyConfig.java
+@@ -125,4 +125,37 @@ public interface ProxyConfig
+      * @return favicon
+      */
+     Favicon getFaviconObject();
++
++    // Riptide start - resource pack api
++    /**
++     * Gets the URL of the default proxy resource pack. Will
++     * return empty string if not specified.
++     *
++     * @return default resource pack
++     */
++    String getResourcePack();
++
++    /**
++     * Gets the hash of the default proxy resource pack. Will
++     * return empty string if not specified.
++     *
++     * @return default resource pack hash
++     */
++    String getResourcePackHash();
++
++    /**
++     * Returns whether the default proxy resource pack shall be forced.
++     *
++     * @return true if forced
++     */
++    boolean isResourcePackForced();
++
++    /**
++     * Gets the prompt message of the default proxy resource
++     * pack. Will return {@code null} if not specified.
++     *
++     * @return default resource pack prompt message
++     */
++    net.md_5.bungee.api.chat.BaseComponent getResourcePackPromptMessage();
++    // Riptide end
+ }
+diff --git a/api/src/main/java/net/md_5/bungee/api/connection/ProxiedPlayer.java b/api/src/main/java/net/md_5/bungee/api/connection/ProxiedPlayer.java
+index f41439c3fd5c12a6a1931387410c0b162b5da541..4f82233b241495218abf87a6221edfb177759981 100644
+--- a/api/src/main/java/net/md_5/bungee/api/connection/ProxiedPlayer.java
++++ b/api/src/main/java/net/md_5/bungee/api/connection/ProxiedPlayer.java
+@@ -331,6 +331,57 @@ public interface ProxiedPlayer extends Connection, CommandSender
+      */
+     void sendTitle(Title title);
+ 
++    // Riptide start - resource pack api
++    /**
++     * Sends a new resource pack offer to the player. To view the status of the offered resource pack, you can listen
++     * to {@link com.mrivanplays.riptide.api.event.PlayerResourcePackStatusEvent}.
++     *
++     * @param info the resource pack offer to send.
++     */
++    void offerResourcePack(com.mrivanplays.riptide.api.ResourcePackInfo info);
++
++    /**
++     * Returns an immutable copy of the applied {@link ResourcePackInfo resource packs} for this player.
++     *
++     * @return applied packs
++     */
++    java.util.Collection<com.mrivanplays.riptide.api.ResourcePackInfo> getAppliedResourcePacks();
++
++    /**
++     * Returns if the client has a successfully loaded resource
++     * pack.
++     *
++     * @return true if it has resource pack
++     */
++    boolean hasResourcePack();
++
++    /**
++     * Returns an immutable copy of the pending {@link ResourcePackInfo resource packs} for this player.
++     *
++     * @return pending packs
++     */
++    java.util.Collection<com.mrivanplays.riptide.api.ResourcePackInfo> getPendingResourcePacks();
++
++    /**
++     * Clear resource packs with the provided id if they are present. Works on 1.20.3+ only.
++     *
++     * @param id resource pack id
++     */
++    void removeResourcePack(UUID id);
++
++    /**
++     * Clear resource packs of the provided ids if they are present. Works on 1.20.3+ only.
++     *
++     * @param ids resource pack ids
++     */
++    void removeResourcePacks(UUID... ids);
++
++    /**
++     * Clear all the resource packs this client has. Works on 1.20.3+ only.
++     */
++    void clearResourcePacks();
++    // Riptide end
++
+     /**
+      * Gets whether this player is using a FML client.
+      * <p>
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackRemove.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackRemove.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd8acf082774588538ba7f4fdd8eb1186d232d0c
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackRemove.java
+@@ -0,0 +1,61 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import java.util.UUID;
++import lombok.AllArgsConstructor;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++@Data
++@NoArgsConstructor
++@AllArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class ResourcePackRemove extends DefinedPacket
++{
++
++    private UUID id;
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        if ( buf.readBoolean() )
++        {
++            id = readUUID( buf );
++        }
++    }
++
++    @Override
++    public void write(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        buf.writeBoolean( id != null );
++        if ( id != null )
++        {
++            writeUUID( id, buf );
++        }
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++}
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackRequest.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackRequest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..18f8c51b7c704d54e62a04262f0fe5a993049c2b
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackRequest.java
+@@ -0,0 +1,105 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import java.util.UUID;
++import lombok.AllArgsConstructor;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.api.chat.BaseComponent;
++import net.md_5.bungee.nbt.Tag;
++import net.md_5.bungee.nbt.TypedTag;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.ChatSerializer;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++import net.md_5.bungee.protocol.util.TagUtil;
++
++@Data
++@NoArgsConstructor
++@AllArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class ResourcePackRequest extends DefinedPacket
++{
++
++    private UUID id; // 1.20.3+
++    private String url;
++    private String hash;
++    private boolean forced;
++    private BaseComponent promptMessage;
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
++        {
++            id = readUUID( buf );
++        }
++        url = readString( buf );
++        hash = ( protocolVersion >= ProtocolConstants.MINECRAFT_1_11 ) ? readString( buf, 40 ) : readString( buf );
++
++        if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_17 )
++        {
++            forced = buf.readBoolean();
++            if ( buf.readBoolean() )
++            {
++                if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
++                {
++                    Tag tag = readTag( buf, protocolVersion );
++                    promptMessage = ChatSerializer.forVersion( protocolVersion ).deserialize( TagUtil.toJson( (TypedTag) tag ) );
++                } else
++                {
++                    promptMessage = ChatSerializer.forVersion( protocolVersion ).deserialize( readString( buf ) );
++                }
++            }
++        }
++    }
++
++    @Override
++    public void write(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
++        {
++            writeUUID( id, buf );
++        }
++        writeString( url, buf );
++        writeString( hash, buf );
++
++        if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_17 )
++        {
++            buf.writeBoolean( forced );
++            buf.writeBoolean( promptMessage != null );
++            if ( promptMessage != null )
++            {
++                if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
++                {
++                    writeTag( TagUtil.fromJson( ChatSerializer.forVersion( protocolVersion ).toJson( promptMessage ) ), buf, protocolVersion );
++                } else
++                {
++                    writeString( ChatSerializer.forVersion( protocolVersion ).toString( promptMessage ), buf );
++                }
++            }
++        }
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++}
+diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackResponse.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackResponse.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..6cee31a91ec8bb86632542c24327cf0bfd282c58
+--- /dev/null
++++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/packet/ResourcePackResponse.java
+@@ -0,0 +1,89 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.protocol.packet;
++
++import io.netty.buffer.ByteBuf;
++import java.util.UUID;
++import lombok.AllArgsConstructor;
++import lombok.Data;
++import lombok.EqualsAndHashCode;
++import lombok.NoArgsConstructor;
++import net.md_5.bungee.protocol.AbstractPacketHandler;
++import net.md_5.bungee.protocol.DefinedPacket;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++@Data
++@NoArgsConstructor
++@AllArgsConstructor
++@EqualsAndHashCode(callSuper = false)
++public class ResourcePackResponse extends DefinedPacket
++{
++
++    private UUID id;
++    private String hash;
++    private Result result;
++
++    @Override
++    public void read(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
++        {
++            id = readUUID( buf );
++        }
++        if ( protocolVersion < ProtocolConstants.MINECRAFT_1_10 )
++        {
++            hash = readString( buf );
++        }
++        result = Result.values()[readVarInt( buf )];
++    }
++
++    @Override
++    public void write(ByteBuf buf, ProtocolConstants.Direction direction, int protocolVersion)
++    {
++        if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
++        {
++            writeUUID( id, buf );
++        }
++        if ( protocolVersion < ProtocolConstants.MINECRAFT_1_10 )
++        {
++            writeString( hash, buf );
++        }
++        writeVarInt( result.ordinal(), buf );
++    }
++
++    @Override
++    public void handle(AbstractPacketHandler handler) throws Exception
++    {
++        handler.handle( this );
++    }
++
++    public enum Result
++    {
++        SUCCESSFUL,
++        DECLINED,
++        FAILED_DOWNLOAD,
++        ACCEPTED,
++        DOWNLOADED,
++        INVALID_URL,
++        FAILED_RELOAD,
++        DISCARDED;
++
++        public boolean isIntermediate()
++        {
++            return this == ACCEPTED || this == DOWNLOADED;
++        }
++    }
++}
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java b/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java
+index 638ff3ded530813cb4bedf733bf27e985568a8cc..8e4e865b7dae2bad68f9b3d9f7a740e115678485 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/AbstractPacketHandler.java
+@@ -218,6 +218,20 @@ public abstract class AbstractPacketHandler
+     {
+     }
+ 
++    // Riptide start - resource pack api
++    public void handle(com.mrivanplays.riptide.protocol.packet.ResourcePackRemove resourcePackRemove) throws Exception
++    {
++    }
++
++    public void handle(com.mrivanplays.riptide.protocol.packet.ResourcePackRequest resourcePackRequest) throws Exception
++    {
++    }
++
++    public void handle(com.mrivanplays.riptide.protocol.packet.ResourcePackResponse resourcePackResponse) throws Exception
++    {
++    }
++    // Riptide end
++
+     public void handle(LoginPayloadRequest request) throws Exception
+     {
+     }
+diff --git a/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java b/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java
+index efb889d5f6fbe7acf743cd952ac5d1bbe21b5ad6..89ba403be56fa72c78a83b6c110c6152eb5a8203 100644
+--- a/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java
++++ b/protocol/src/main/java/net/md_5/bungee/protocol/Protocol.java
+@@ -707,6 +707,46 @@ public enum Protocol
+                     map( ProtocolConstants.MINECRAFT_26_3, 0x8F ),
+                     map( ProtocolConstants.MINECRAFT_26_4, 0x90 )
+             );
++            // Riptide start - resource pack api
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRequest.class,
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRequest::new,
++                    map( ProtocolConstants.MINECRAFT_1_8, 0x48 ),
++                    map( ProtocolConstants.MINECRAFT_1_9, 0x32 ),
++                    map( ProtocolConstants.MINECRAFT_1_12, 0x33 ),
++                    map( ProtocolConstants.MINECRAFT_1_12_1, 0x34 ),
++                    map( ProtocolConstants.MINECRAFT_1_13, 0x37 ),
++                    map( ProtocolConstants.MINECRAFT_1_14, 0x39 ),
++                    map( ProtocolConstants.MINECRAFT_1_15, 0x3A ),
++                    map( ProtocolConstants.MINECRAFT_1_16, 0x39 ),
++                    map( ProtocolConstants.MINECRAFT_1_16_2, 0x38 ),
++                    map( ProtocolConstants.MINECRAFT_1_17, 0x3C ),
++                    map( ProtocolConstants.MINECRAFT_1_19, 0x3A ),
++                    map( ProtocolConstants.MINECRAFT_1_19_1, 0x3D ),
++                    map( ProtocolConstants.MINECRAFT_1_19_3, 0x3C ),
++                    map( ProtocolConstants.MINECRAFT_1_19_4, 0x40 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_3, 0x44 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x46 ),
++                    map( ProtocolConstants.MINECRAFT_1_21_2, 0x4B ),
++                    map( ProtocolConstants.MINECRAFT_1_21_5, 0x4A ),
++                    map( ProtocolConstants.MINECRAFT_1_21_9, 0x4F ),
++                    map( ProtocolConstants.MINECRAFT_26_1, 0x51 ),
++                    map( ProtocolConstants.MINECRAFT_26_3, 0x52 ),
++                    map( ProtocolConstants.MINECRAFT_26_4, 0x53 )
++            );
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRemove.class,
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRemove::new,
++                    map( ProtocolConstants.MINECRAFT_1_20_3, 0x43 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x45 ),
++                    map( ProtocolConstants.MINECRAFT_1_21_2, 0x4A ),
++                    map( ProtocolConstants.MINECRAFT_1_21_5, 0x49 ),
++                    map( ProtocolConstants.MINECRAFT_1_21_9, 0x4E ),
++                    map( ProtocolConstants.MINECRAFT_26_1, 0x50 ),
++                    map( ProtocolConstants.MINECRAFT_26_3, 0x51 ),
++                    map( ProtocolConstants.MINECRAFT_26_4, 0x52 )
++            );
++            // Riptide end
+ 
+             TO_SERVER.registerPacket(
+                     KeepAlive.class,
+@@ -848,6 +888,29 @@ public enum Protocol
+                     map( ProtocolConstants.MINECRAFT_1_21_6, 0x41 ),
+                     map( ProtocolConstants.MINECRAFT_26_1, 0x44 )
+             );
++            // Riptide start - resource pack api
++            TO_SERVER.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackResponse.class,
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackResponse::new,
++                    map( ProtocolConstants.MINECRAFT_1_8, 0x19 ),
++                    map( ProtocolConstants.MINECRAFT_1_9, 0x16 ),
++                    map( ProtocolConstants.MINECRAFT_1_12_2, 0x18 ),
++                    map( ProtocolConstants.MINECRAFT_1_13, 0x1D ),
++                    map( ProtocolConstants.MINECRAFT_1_14, 0x1F ),
++                    map( ProtocolConstants.MINECRAFT_1_16, 0x20 ),
++                    map( ProtocolConstants.MINECRAFT_1_16_2, 0x21 ),
++                    map( ProtocolConstants.MINECRAFT_1_19, 0x23 ),
++                    map( ProtocolConstants.MINECRAFT_1_19_1, 0x24 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_2, 0x27 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_3, 0x28 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x2B ),
++                    map( ProtocolConstants.MINECRAFT_1_21_2, 0x2D ),
++                    map( ProtocolConstants.MINECRAFT_1_21_4, 0x2F ),
++                    map( ProtocolConstants.MINECRAFT_1_21_6, 0x30 ),
++                    map( ProtocolConstants.MINECRAFT_26_1, 0x31 ),
++                    map( ProtocolConstants.MINECRAFT_26_3, 0x32 )
++            );
++            // Riptide end
+         }
+     },
+     // 1
+@@ -1033,6 +1096,21 @@ public enum Protocol
+                     map( ProtocolConstants.MINECRAFT_1_21_6, 0x12 ),
+                     map( ProtocolConstants.MINECRAFT_26_3, 0x13 )
+             );
++            // Riptide start - resource pack api
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRemove.class,
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRemove::new,
++                    map( ProtocolConstants.MINECRAFT_1_20_3, 0x06 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x08 )
++            );
++            TO_CLIENT.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRequest.class,
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackRequest::new,
++                    map( ProtocolConstants.MINECRAFT_1_20_2, 0x06 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_3, 0x07 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x09 )
++            );
++            // Riptide end
+ 
+             TO_SERVER.registerPacket(
+                     ClientSettings.class,
+@@ -1067,6 +1145,14 @@ public enum Protocol
+                     CustomClickAction::new,
+                     map( ProtocolConstants.MINECRAFT_1_21_6, 0x08 )
+             );
++            // Riptide start - resource pack api
++            TO_SERVER.registerPacket(
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackResponse.class,
++                    com.mrivanplays.riptide.protocol.packet.ResourcePackResponse::new,
++                    map( ProtocolConstants.MINECRAFT_1_20_2, 0x05 ),
++                    map( ProtocolConstants.MINECRAFT_1_20_5, 0x06 )
++            );
++            // Riptide end
+         }
+     };
+     /*========================================================================*/
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/Legacy117ResourcePackHandler.java b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/Legacy117ResourcePackHandler.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd7aa97a8e516eeda4e5dd949c04794304915add
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/Legacy117ResourcePackHandler.java
+@@ -0,0 +1,34 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.connection.pack;
++
++import com.mrivanplays.riptide.api.event.PlayerResourcePackStatusEvent;
++import net.md_5.bungee.BungeeCord;
++import net.md_5.bungee.UserConnection;
++
++public final class Legacy117ResourcePackHandler extends LegacyResourcePackHandler
++{
++    public Legacy117ResourcePackHandler(UserConnection con, BungeeCord bungee)
++    {
++        super( con, bungee );
++    }
++
++    @Override
++    protected boolean shouldDisconnectForForcePack(PlayerResourcePackStatusEvent event)
++    {
++        return super.shouldDisconnectForForcePack( event ) && !event.isOverwriteKick();
++    }
++}
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/LegacyResourcePackHandler.java b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/LegacyResourcePackHandler.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..36657df1f3ccfe27c7984e353f1966f7b0cc5e4a
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/LegacyResourcePackHandler.java
+@@ -0,0 +1,220 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.connection.pack;
++
++import com.mrivanplays.riptide.api.ResourcePackInfo;
++import com.mrivanplays.riptide.api.event.PlayerResourcePackStatusEvent;
++import com.mrivanplays.riptide.protocol.packet.ResourcePackResponse;
++import java.util.ArrayDeque;
++import java.util.List;
++import java.util.Queue;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import java.util.function.Predicate;
++import lombok.RequiredArgsConstructor;
++import net.md_5.bungee.BungeeCord;
++import net.md_5.bungee.ServerConnection;
++import net.md_5.bungee.UserConnection;
++import net.md_5.bungee.api.chat.TranslatableComponent;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++// EVERYTHING must be called on channel's event loop
++@RequiredArgsConstructor
++public sealed class LegacyResourcePackHandler extends ResourcePackHandler permits Legacy117ResourcePackHandler
++{
++
++    private Boolean previousResourceResponse; // the object as it may be null
++    private final UserConnection con;
++    private final BungeeCord bungee;
++    private ResourcePackInfo pending, applied;
++    private final Queue<QueuedPack> packQueue = new ArrayDeque<>();
++
++    private void publishState()
++    {
++        this.publishState(
++            this.applied == null ? List.of() : List.of( this.applied ),
++            this.pending == null ? List.of() : List.of( this.pending ) );
++    }
++
++    @Override
++    public CompletableFuture<Void> queueResourcePack(ResourcePackInfo info, ServerConnection source)
++    {
++        QueuedPack queued = new QueuedPack( info, source );
++        this.packQueue.add( queued );
++        if ( this.packQueue.size() == 1 )
++        {
++            this.tickQueue();
++        }
++        return queued.getDone();
++    }
++
++    private void tickQueue()
++    {
++        QueuedPack queued;
++        while ( ( queued = this.packQueue.peek() ) != null )
++        {
++            ResourcePackInfo info = queued.getInfo();
++            boolean declinedBefore = previousResourceResponse != null && !previousResourceResponse;
++            // <= 1.17 clients have no notion of a forced pack, so it is always sent to them
++            boolean mustSend = info.isShouldForce() && con.getPendingConnection().getVersion() <= ProtocolConstants.MINECRAFT_1_17;
++            if ( !declinedBefore || mustSend )
++            {
++                sendRequest( con, queued );
++                return;
++            }
++
++            // the client has declined once a resource pack, answer this one as declined right away
++            this.packQueue.poll();
++            ResourcePackResponse declined = new ResourcePackResponse(
++                info.getId(),
++                info.getHash() == null ? "" : new String( info.getHash() ),
++                ResourcePackResponse.Result.DECLINED );
++            boolean disconnected = this.handleResponse( declined, info );
++            markDone( con, queued );
++            if ( disconnected )
++            {
++                // nothing left to do
++                return;
++            }
++        }
++    }
++
++    @Override
++    public boolean removeResourcePack(UUID id)
++    {
++        throw new UnsupportedOperationException( "Cannot remove resource pack for a <1.20.3 client!" );
++    }
++
++    @Override
++    public void clearAppliedPacks()
++    {
++        // only valid for 1.20.2
++        this.applied = null;
++        this.publishState();
++    }
++
++    @Override
++    public void dropUnsentServerPacks(ServerConnection current)
++    {
++        // Riptide start - share the code
++        drop( queued -> queued.isUnsentFromOtherServer( current ) );
++    }
++
++    @Override
++    public void dropUnansweredPacks()
++    {
++        drop( queued -> queued.isSent() && !queued.isAccepted() );
++    }
++
++    private void drop(Predicate<QueuedPack> filter)
++    {
++        // Riptide end
++        this.packQueue.removeIf( queued ->
++        {
++            if ( filter.test( queued ) ) // Riptide
++            {
++                markDone( con, queued );
++                return true;
++            }
++            return false;
++        } );
++        QueuedPack head = this.packQueue.peek();
++        if ( head != null && !head.isSent() )
++        {
++            this.tickQueue();
++        }
++    }
++
++    @Override
++    public boolean onResourcePackResponse(ResourcePackResponse response)
++    {
++        boolean peek = response.getResult().isIntermediate();
++        QueuedPack queued = peek ? this.packQueue.peek() : this.packQueue.poll();
++        // Riptide start
++        if ( queued != null && peek )
++        {
++            queued.setAccepted( true );
++        }
++        // Riptide end
++
++        boolean disconnected = this.handleResponse( response, queued == null ? null : queued.getInfo() );
++        if ( queued != null && !peek )
++        {
++            markDone( con, queued );
++        }
++        if ( disconnected )
++        {
++            return true;
++        }
++
++        if ( !peek )
++        {
++            this.tickQueue();
++        }
++
++        return isResponseHandled( con, queued );
++    }
++
++    // returns whether the player has been disconnected
++    private boolean handleResponse(ResourcePackResponse response, ResourcePackInfo queued)
++    {
++        PlayerResourcePackStatusEvent.Status eventStatus = PlayerResourcePackStatusEvent.Status.values()[response.getResult().ordinal()];
++
++        PlayerResourcePackStatusEvent event = bungee.getPluginManager()
++            .callEvent( new PlayerResourcePackStatusEvent( con, response.getId(), eventStatus, queued ) );
++
++        if ( shouldDisconnectForForcePack( event ) )
++        {
++            con.disconnect( new TranslatableComponent( "multiplayer.requiredTexturePrompt.disconnect" ) );
++            return true;
++        }
++
++        switch ( response.getResult() )
++        {
++            case ACCEPTED ->
++            {
++                pending = queued;
++                previousResourceResponse = true;
++            }
++            case DECLINED -> previousResourceResponse = false;
++            case SUCCESSFUL ->
++            {
++                applied = queued;
++                pending = null;
++            }
++            case FAILED_DOWNLOAD -> pending = null;
++            case DISCARDED ->
++            {
++                if ( queued != null && queued.getId() != null && applied != null && applied.getId().equals( queued.getId() ) )
++                {
++                    applied = null;
++                }
++            }
++            default ->
++            {
++            }
++        }
++        this.publishState();
++        return false;
++    }
++
++    protected boolean shouldDisconnectForForcePack(PlayerResourcePackStatusEvent event)
++    {
++        return event.getStatus() == PlayerResourcePackStatusEvent.Status.DECLINED
++            && event.getPackInfo() != null
++            && event.getPackInfo().isShouldForce();
++    }
++}
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/ModernResourcePackHandler.java b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/ModernResourcePackHandler.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..907b79afdcbb84b2a2b93a2712ef14518fe00672
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/ModernResourcePackHandler.java
+@@ -0,0 +1,249 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.connection.pack;
++
++import com.mrivanplays.riptide.api.ResourcePackInfo;
++import com.mrivanplays.riptide.api.event.PlayerResourcePackStatusEvent;
++import com.mrivanplays.riptide.protocol.packet.ResourcePackResponse;
++import java.util.ArrayDeque;
++import java.util.HashMap;
++import java.util.Iterator;
++import java.util.LinkedHashMap;
++import java.util.Map;
++import java.util.Queue;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import java.util.function.Predicate;
++import lombok.RequiredArgsConstructor;
++import net.md_5.bungee.BungeeCord;
++import net.md_5.bungee.ServerConnection;
++import net.md_5.bungee.UserConnection;
++import net.md_5.bungee.api.chat.TranslatableComponent;
++
++// EVERYTHING must be called on channel's event loop
++@RequiredArgsConstructor
++public final class ModernResourcePackHandler extends ResourcePackHandler
++{
++    private final UserConnection con;
++    private final BungeeCord bungee;
++    // per pack id, the offers still awaiting a final response; the head is the one sent to the client
++    private final Map<UUID, Queue<QueuedPack>> outstanding = new HashMap<>();
++    private final Map<UUID, ResourcePackInfo> appliedResourcePacks = new LinkedHashMap<>();
++    private final Map<UUID, ResourcePackInfo> pendingResourcePacks = new LinkedHashMap<>();
++
++    private void publishState()
++    {
++        this.publishState( appliedResourcePacks.values(), pendingResourcePacks.values() );
++    }
++
++    @Override
++    public CompletableFuture<Void> queueResourcePack(ResourcePackInfo info, ServerConnection source)
++    {
++        // Riptide start - remember the offer even if it is removed before the client responds
++        if ( source != null )
++        {
++            source.getOfferedPacks().add( info.getId() );
++        }
++        // Riptide end
++        QueuedPack queued = new QueuedPack( info, source );
++        Queue<QueuedPack> queue = outstanding.computeIfAbsent( info.getId(), k -> new ArrayDeque<>() );
++        queue.add( queued );
++        if ( queue.size() == 1 )
++        {
++            tickQueueFor( info.getId() );
++        }
++        return queued.getDone();
++    }
++
++    private void tickQueueFor(UUID id)
++    {
++        Queue<QueuedPack> queue = outstanding.get( id );
++        if ( queue == null )
++        {
++            return;
++        }
++        QueuedPack queued = queue.peek();
++        if ( queued == null )
++        {
++            outstanding.remove( id );
++            return;
++        }
++        if ( !queued.isSent() )
++        {
++            sendRequest( con, queued );
++        }
++    }
++
++    private void dropAll(Queue<QueuedPack> queue)
++    {
++        if ( queue != null )
++        {
++            for ( QueuedPack queued : queue )
++            {
++                markDone( con, queued );
++            }
++        }
++    }
++
++    @Override
++    public boolean removeResourcePack(UUID id)
++    {
++        Queue<QueuedPack> queue = outstanding.remove( id );
++        dropAll( queue );
++        // an offer already sent may be on the client without any answer yet, so it counts as removed as well
++        boolean sentToClient = queue != null && queue.stream().anyMatch( QueuedPack::isSent );
++        boolean removed = sentToClient
++            | appliedResourcePacks.remove( id ) != null
++            | pendingResourcePacks.remove( id ) != null;
++        this.publishState();
++        return removed;
++    }
++
++    @Override
++    public void dropUnsentServerPacks(ServerConnection current)
++    {
++        // Riptide start - share the code
++        drop( queued -> queued.isUnsentFromOtherServer( current ) );
++    }
++
++    @Override
++    public void dropUnansweredPacks()
++    {
++        drop( queued -> queued.isSent() && !queued.isAccepted() );
++    }
++
++    private void drop(Predicate<QueuedPack> filter)
++    {
++        // Riptide end
++        for ( Iterator<Map.Entry<UUID, Queue<QueuedPack>>> it = outstanding.entrySet().iterator(); it.hasNext(); )
++        {
++            Map.Entry<UUID, Queue<QueuedPack>> entry = it.next();
++            Queue<QueuedPack> queue = entry.getValue();
++            queue.removeIf( queued ->
++            {
++                if ( filter.test( queued ) ) // Riptide
++                {
++                    markDone( con, queued );
++                    return true;
++                }
++                return false;
++            } );
++            if ( queue.isEmpty() )
++            {
++                it.remove();
++            } else if ( !queue.peek().isSent() )
++            {
++                // the head is always the one on the client
++                sendRequest( con, queue.peek() );
++            }
++        }
++    }
++
++    @Override
++    public void clearAppliedPacks()
++    {
++        this.outstanding.values().forEach( this::dropAll );
++        this.outstanding.clear();
++        this.pendingResourcePacks.clear();
++        this.appliedResourcePacks.clear();
++        this.publishState();
++    }
++
++    @Override
++    public boolean onResourcePackResponse(ResourcePackResponse response)
++    {
++        UUID id = response.getId();
++        Queue<QueuedPack> queue = outstanding.get( id );
++        boolean peek = response.getResult().isIntermediate();
++        QueuedPack queuedPack = queue == null ? null : peek ? queue.peek() : queue.poll();
++        ResourcePackInfo queued = queuedPack == null ? null : queuedPack.getInfo();
++        PlayerResourcePackStatusEvent.Status eventStatus = PlayerResourcePackStatusEvent.Status.values()[response.getResult().ordinal()];
++
++        PlayerResourcePackStatusEvent event = bungee.getPluginManager()
++            .callEvent( new PlayerResourcePackStatusEvent( con, response.getId(), eventStatus, queued ) );
++
++        if ( event.getStatus() == PlayerResourcePackStatusEvent.Status.DECLINED
++            && event.getPackInfo() != null
++            && event.getPackInfo().isShouldForce()
++            && !event.isOverwriteKick() )
++        {
++            con.disconnect( new TranslatableComponent( "multiplayer.requiredTexturePrompt.disconnect" ) );
++            if ( queuedPack != null && !peek )
++            {
++                markDone( con, queuedPack );
++            }
++            return true;
++        }
++
++        switch ( response.getResult() )
++        {
++            case ACCEPTED ->
++            {
++                if ( queued != null )
++                {
++                    queuedPack.setAccepted( true ); // Riptide
++                    pendingResourcePacks.put( id, queued );
++                }
++            }
++            case SUCCESSFUL ->
++            {
++                pendingResourcePacks.remove( id );
++                if ( queued != null )
++                {
++                    appliedResourcePacks.put( id, queued );
++                } else
++                {
++                    this.publishState();
++                    // When transitioning to another server that has a resource pack to apply,
++                    // if one or more resource packs have already been applied from bungee,
++                    // the player sends more than 1 SUCCESSFUL response to the backend server,
++                    // which results in the server receiving more resource pack responses
++                    // than the server has sent requests to the player
++                    ResourcePackInfo appliedInfo = appliedResourcePacks.get( id );
++                    return isNotOffered( id ) || ( appliedInfo != null && appliedInfo.getOriginalOrigin() == ResourcePackInfo.Origin.PROXY_PLUGIN ); // Riptide
++                }
++            }
++            case DISCARDED, DECLINED, FAILED_RELOAD, FAILED_DOWNLOAD, INVALID_URL ->
++            {
++                pendingResourcePacks.remove( id );
++                appliedResourcePacks.remove( id );
++            }
++            default ->
++            {
++            }
++        }
++        this.publishState();
++
++        if ( queuedPack != null && !peek )
++        {
++            markDone( con, queuedPack );
++        }
++
++        if ( !peek )
++        {
++            this.tickQueueFor( id );
++        }
++
++        return ( queuedPack == null ) ? isNotOffered( id ) : isResponseHandled( con, queuedPack ); // Riptide
++    }
++
++    // Riptide start - a server kicks the player for responses to packs which it has never offered
++    private boolean isNotOffered(UUID id)
++    {
++        return !con.getServer().getOfferedPacks().contains( id );
++    }
++    // Riptide end
++}
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/QueuedPack.java b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/QueuedPack.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4bddafc2de909e1e4d26d89dff0feed57390403
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/QueuedPack.java
+@@ -0,0 +1,38 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.connection.pack;
++
++import com.mrivanplays.riptide.api.ResourcePackInfo;
++import java.util.concurrent.CompletableFuture;
++import lombok.Data;
++import net.md_5.bungee.ServerConnection;
++
++@Data
++public final class QueuedPack
++{
++
++    private final ResourcePackInfo info;
++    private final ServerConnection source; // null if it comes from the proxy
++    private final CompletableFuture<Void> done = new CompletableFuture<>();
++    private boolean sent; // whether the request has been sent to the client, set by sendRequest
++    private boolean accepted; // Riptide - whether the player has answered the prompt, the final response always follows
++
++    // sent by a server other than the current one and not sent to the client yet
++    public boolean isUnsentFromOtherServer(ServerConnection current)
++    {
++        return !sent && source != null && source != current;
++    }
++}
+diff --git a/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/ResourcePackHandler.java b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/ResourcePackHandler.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..53d61d3cd023ecbf817b83b881236869d4d4086f
+--- /dev/null
++++ b/proxy/src/main/java/com/mrivanplays/riptide/connection/pack/ResourcePackHandler.java
+@@ -0,0 +1,141 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.connection.pack;
++
++import com.mrivanplays.riptide.api.ResourcePackInfo;
++import com.mrivanplays.riptide.protocol.packet.ResourcePackRequest;
++import com.mrivanplays.riptide.protocol.packet.ResourcePackResponse;
++import io.netty.buffer.ByteBufUtil;
++import java.util.Arrays;
++import java.util.Collection;
++import java.util.List;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import net.md_5.bungee.BungeeCord;
++import net.md_5.bungee.ServerConnection;
++import net.md_5.bungee.UserConnection;
++import net.md_5.bungee.protocol.ProtocolConstants;
++
++// EVERYTHING here must be called on the channel's event loop
++public abstract sealed class ResourcePackHandler permits LegacyResourcePackHandler, ModernResourcePackHandler
++{
++
++    private volatile List<ResourcePackInfo> appliedSnapshot = List.of();
++    private volatile List<ResourcePackInfo> pendingSnapshot = List.of();
++
++    public static ResourcePackHandler createFor(UserConnection con, BungeeCord bungee)
++    {
++        if ( con.getPendingConnection().getVersion() < ProtocolConstants.MINECRAFT_1_17 )
++        {
++            return new LegacyResourcePackHandler( con, bungee );
++        }
++        if ( con.getPendingConnection().getVersion() < ProtocolConstants.MINECRAFT_1_20_3 )
++        {
++            return new Legacy117ResourcePackHandler( con, bungee );
++        }
++        return new ModernResourcePackHandler( con, bungee );
++    }
++
++    protected final void publishState(Collection<ResourcePackInfo> applied, Collection<ResourcePackInfo> pending)
++    {
++        this.appliedSnapshot = List.copyOf( applied );
++        this.pendingSnapshot = List.copyOf( pending );
++    }
++
++    protected static void sendRequest(UserConnection con, QueuedPack queued)
++    {
++        queued.setSent( true );
++        ResourcePackInfo info = queued.getInfo();
++        // queued: there is no resource pack packet in the login phase (1.20.2+ before the configuration starts)
++        con.unsafe().sendPacketQueued( new ResourcePackRequest(
++            info.getId(),
++            info.getUrl(),
++            info.getHash() == null ? "" : ByteBufUtil.hexDump( info.getHash() ),
++            info.isShouldForce(), info.getPrompt() ) );
++    }
++
++    // the offer is done (final response or dropped)
++    protected static void markDone(UserConnection con, QueuedPack queued)
++    {
++        // as a separate task: whoever waits may queue new packs, which must not happen while a queue is being advanced
++        con.getCh().getHandle().eventLoop().execute( () -> queued.getDone().complete( null ) );
++    }
++
++    // returns whether the response to the offer must not be forwarded to the current server
++    protected static boolean isResponseHandled(UserConnection con, QueuedPack queued)
++    {
++        if ( queued == null )
++        {
++            return false;
++        }
++        if ( queued.getInfo().getOriginalOrigin() == ResourcePackInfo.Origin.PROXY_PLUGIN )
++        {
++            return true;
++        }
++        // the pack was sent by a server the player has left since, the current server never asked for it
++        return queued.getSource() != con.getServer();
++    }
++
++    // thread-safe, immutable
++    public final Collection<ResourcePackInfo> getAppliedResourcePacks()
++    {
++        return appliedSnapshot;
++    }
++
++    // thread-safe, immutable
++    public final Collection<ResourcePackInfo> getPendingResourcePacks()
++    {
++        return pendingSnapshot;
++    }
++
++    // thread-safe
++    public final boolean hasPackAppliedByHash(byte[] hash)
++    {
++        if ( hash == null )
++        {
++            return false;
++        }
++        for ( ResourcePackInfo info : appliedSnapshot )
++        {
++            if ( Arrays.equals( hash, info.getHash() ) )
++            {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    // event loop only
++    public abstract CompletableFuture<Void> queueResourcePack(ResourcePackInfo info, ServerConnection source);
++
++    // event loop only
++    public abstract boolean removeResourcePack(UUID id);
++
++    // event loop only
++    public abstract void clearAppliedPacks();
++
++    // event loop only; on server switch: drops the offers of servers other than the current one
++    // which have not been sent to the client yet, nobody waits for them anymore
++    public abstract void dropUnsentServerPacks(ServerConnection current);
++
++    // Riptide start - event loop only; on configuration start: drops the offers whose prompt is still open, the client
++    // closes it without a response, and they would block all later offers of the same pack
++    public abstract void dropUnansweredPacks();
++    // Riptide end
++
++    // event loop only; returns whether handled
++    public abstract boolean onResourcePackResponse(ResourcePackResponse response);
++}
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
+index 2f309c0a654dfc1f3a4fe0adf6f42e305aefb4b9..59a6250850996ea62f5abf3b549860cbb9a5738c 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
+@@ -36,6 +36,13 @@ public class ServerConnection implements Server
+     @Getter
+     @Setter
+     private boolean firstLogin;
++    // Riptide start - resource pack api
++    /**
++     * Ids of all resource packs the server has offered (1.20.3+).
++     */
++    @Getter
++    private final java.util.Set<java.util.UUID> offeredPacks = new java.util.HashSet<>();
++    // Riptide end
+ 
+     private final Unsafe unsafe = new Unsafe()
+     {
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+index fdb34a726f427bbf28fb67da51b109224a20a248..22a6cb9eecada458721693091aac35f09cfe58ff 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+@@ -342,6 +342,15 @@ public class ServerConnector extends PacketHandler
+                 DefinedPacket.writeString( bungee.getName() + " (" + bungee.getVersion() + ")", brand );
+                 user.unsafe().sendPacket( new PluginMessage( user.getPendingConnection().getVersion() >= ProtocolConstants.MINECRAFT_1_13 ? "minecraft:brand" : "MC|Brand", DefinedPacket.toArray( brand ), handshakeHandler != null && handshakeHandler.isServerForge() ) );
+                 brand.release();
++
++                // Riptide start - resource pack api
++                if ( user.getPendingConnection().getVersion() < ProtocolConstants.MINECRAFT_1_20_2 )
++                {
++                    // No configuration phase (1.20.2+ get it there, see DownstreamBridge),
++                    // the client is in game now, so it can take the proxy's resource pack
++                    user.queueConfiguredResourcePack();
++                }
++                // Riptide end
+             }
+ 
+             user.setDimension( login.getDimension() );
+@@ -463,6 +472,10 @@ public class ServerConnector extends PacketHandler
+ 
+         ServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
+         user.setServer( server );
++        // Riptide start - resource pack api
++        // the previous server is gone, so are the resource packs it queued, and we did not send yet
++        user.getResourcePackHandler().dropUnsentServerPacks( server );
++        // Riptide end
+         ch.getHandle().pipeline().get( HandlerBoss.class ).setHandler( new DownstreamBridge( bungee, user, server ) );
+ 
+         bungee.getPluginManager().callEvent( new ServerSwitchEvent( user, from ) );
+diff --git a/proxy/src/main/java/net/md_5/bungee/UserConnection.java b/proxy/src/main/java/net/md_5/bungee/UserConnection.java
+index 7b07b0cefc092a2b2d191e64dde456829bce3954..833c9b16490013ca79ddd64544c6adece6b94a66 100644
+--- a/proxy/src/main/java/net/md_5/bungee/UserConnection.java
++++ b/proxy/src/main/java/net/md_5/bungee/UserConnection.java
+@@ -145,6 +145,11 @@ public final class UserConnection implements ProxiedPlayer
+     private final Scoreboard serverSentScoreboard = new Scoreboard();
+     @Getter
+     private final Collection<UUID> sentBossBars = new HashSet<>();
++    // Riptide start - resource pack api
++    @Getter
++    @Setter
++    private com.mrivanplays.riptide.connection.pack.ResourcePackHandler resourcePackHandler;
++    // Riptide end
+     @Getter
+     @Setter
+     private String lastCommandTabbed;
+@@ -855,6 +860,94 @@ public final class UserConnection implements ProxiedPlayer
+         return serverSentScoreboard;
+     }
+ 
++    // Riptide start - resource pack api
++    @Override
++    public void offerResourcePack(com.mrivanplays.riptide.api.ResourcePackInfo info)
++    {
++        Preconditions.checkArgument( info != null, "info" );
++        // best effort when called off the event loop: reads the latest published snapshot
++        Preconditions.checkState( !resourcePackHandler.hasPackAppliedByHash( info.getHash() ), "Resource pack already applied" );
++        // the handler is confined to the event loop
++        ch.scheduleIfNecessary( () -> resourcePackHandler.queueResourcePack( info, null ) );
++    }
++
++    public CompletableFuture<Void> queueConfiguredResourcePack() // the bungee configured resource pack
++    {
++        String url = bungee.getConfig().getResourcePack();
++        if ( url == null || url.isEmpty() )
++        {
++            return CompletableFuture.completedFuture( null );
++        }
++        String hashString = bungee.getConfig().getResourcePackHash();
++        // validated when loading the config
++        byte[] hash = ( hashString == null || hashString.isEmpty() ) ? null : io.netty.buffer.ByteBufUtil.decodeHexDump( hashString );
++        if ( resourcePackHandler.hasPackAppliedByHash( hash ) )
++        {
++            return CompletableFuture.completedFuture( null );
++        }
++        // stable id, same as vanilla does for the server.properties pack
++        UUID id = UUID.nameUUIDFromBytes( url.getBytes( java.nio.charset.StandardCharsets.UTF_8 ) );
++        com.mrivanplays.riptide.api.ResourcePackInfo info = new com.mrivanplays.riptide.api.ResourcePackInfo( id, url, bungee.getConfig().getResourcePackPromptMessage(), bungee.getConfig().isResourcePackForced(), hash );
++        return resourcePackHandler.queueResourcePack( info, null );
++    }
++
++    @Override
++    public Collection<com.mrivanplays.riptide.api.ResourcePackInfo> getAppliedResourcePacks()
++    {
++        // already an immutable snapshot
++        return resourcePackHandler.getAppliedResourcePacks();
++    }
++
++    @Override
++    public boolean hasResourcePack()
++    {
++        return !resourcePackHandler.getAppliedResourcePacks().isEmpty();
++    }
++
++    @Override
++    public Collection<com.mrivanplays.riptide.api.ResourcePackInfo> getPendingResourcePacks()
++    {
++        // already an immutable snapshot
++        return resourcePackHandler.getPendingResourcePacks();
++    }
++
++    @Override
++    public void removeResourcePack(UUID id)
++    {
++        Preconditions.checkArgument( id != null, "id" );
++        Preconditions.checkState( getPendingConnection().getVersion() >= ProtocolConstants.MINECRAFT_1_20_3, "Cannot remove a resource pack on <1.20.3" );
++        ch.scheduleIfNecessary( () ->
++        {
++            if ( this.resourcePackHandler.removeResourcePack( id ) )
++            {
++                unsafe().sendPacketQueued( new com.mrivanplays.riptide.protocol.packet.ResourcePackRemove( id ) );
++            }
++        } );
++    }
++
++    @Override
++    public void removeResourcePacks(UUID... ids)
++    {
++        Preconditions.checkArgument( ids != null, "ids" );
++        Preconditions.checkArgument( ids.length > 0, "Cannot remove resource packs without ids!" );
++        for ( UUID id : ids )
++        {
++            this.removeResourcePack( id );
++        }
++    }
++
++    @Override
++    public void clearResourcePacks()
++    {
++        Preconditions.checkState( getPendingConnection().getVersion() >= ProtocolConstants.MINECRAFT_1_20_3, "Cannot remove resource packs on <1.20.3" );
++        ch.scheduleIfNecessary( () ->
++        {
++            this.resourcePackHandler.clearAppliedPacks();
++            unsafe().sendPacketQueued( new com.mrivanplays.riptide.protocol.packet.ResourcePackRemove() );
++        } );
++    }
++    // Riptide end
++
+     @Override
+     public CompletableFuture<byte[]> retrieveCookie(String cookie)
+     {
+diff --git a/proxy/src/main/java/net/md_5/bungee/conf/Configuration.java b/proxy/src/main/java/net/md_5/bungee/conf/Configuration.java
+index bb133103d20d158267b4ccf00583f150f267961e..93bf2ab1c718786f5f6bcd3944b8c2094256a0c5 100644
+--- a/proxy/src/main/java/net/md_5/bungee/conf/Configuration.java
++++ b/proxy/src/main/java/net/md_5/bungee/conf/Configuration.java
+@@ -25,6 +25,7 @@ import net.md_5.bungee.util.CaseInsensitiveSet;
+ public class Configuration implements ProxyConfig
+ {
+ 
++    private static final java.util.regex.Pattern SHA1_HEX = java.util.regex.Pattern.compile( "^[0-9a-f]{40}$" ); // Riptide - resource pack api
+     /**
+      * Time before users are disconnected due to no network activity.
+      */
+@@ -53,6 +54,12 @@ public class Configuration implements ProxyConfig
+      * Whether we log proxy commands to the proxy log
+      */
+     private boolean logCommands;
++    // Riptide start - resource pack api
++    private String resourcePack = "";
++    private String resourcePackHash = "";
++    private boolean resourcePackForced = false;
++    private net.md_5.bungee.api.chat.BaseComponent resourcePackPromptMessage;
++    // Riptide end
+     private boolean logPings = true;
+     private int remotePingCache = -1;
+     private int playerLimit = -1;
+@@ -103,6 +110,17 @@ public class Configuration implements ProxyConfig
+         ipForward = adapter.getBoolean( "ip_forward", ipForward );
+         compressionThreshold = adapter.getInt( "network_compression_threshold", compressionThreshold );
+         preventProxyConnections = adapter.getBoolean( "prevent_proxy_connections", preventProxyConnections );
++        // Riptide start - resource pack api
++        resourcePack = adapter.getString( "resource_pack", resourcePack );
++        String rpHash = adapter.getString( "resource_pack_sha1", resourcePackHash );
++        resourcePackHash = ( rpHash == null ) ? "" : rpHash.trim().toLowerCase( java.util.Locale.ROOT );
++        if ( !resourcePackHash.isEmpty() && !SHA1_HEX.matcher( resourcePackHash ).matches() )
++        {
++            ProxyServer.getInstance().getLogger().log( Level.WARNING, "resource_pack_sha1 is not a valid SHA-1 hex string, ignoring it: {0}", resourcePackHash );
++            resourcePackHash = "";
++        }
++        resourcePackForced = adapter.getBoolean( "resource_pack_forced", resourcePackForced );
++        // Riptide end
+         forgeSupport = adapter.getBoolean( "forge_support", forgeSupport );
+         rejectTransfers = adapter.getBoolean( "reject_transfers", rejectTransfers );
+         maxPacketsPerSecond = adapter.getInt( "max_packets_per_second", maxPacketsPerSecond );
+@@ -110,6 +128,18 @@ public class Configuration implements ProxyConfig
+ 
+         disabledCommands = new CaseInsensitiveSet( (Collection<String>) adapter.getList( "disabled_commands", Arrays.asList( "disabledcommandhere" ) ) );
+ 
++        // Riptide start - resource pack api
++        String rpPromptMessage = adapter.getString( "resource_pack_prompt_message", "" );
++        if ( rpPromptMessage != null && !rpPromptMessage.isEmpty() )
++        {
++            resourcePackPromptMessage = net.md_5.bungee.api.chat.TextComponent.fromLegacy( net.md_5.bungee.api.ChatColor.translateAlternateColorCodes( '&', rpPromptMessage ) );
++        } else
++        {
++            // do not keep a removed message across reloads
++            resourcePackPromptMessage = null;
++        }
++        // Riptide end
++
+         Preconditions.checkArgument( listeners != null && !listeners.isEmpty(), "No listeners defined." );
+ 
+         Map<String, ServerInfo> newServers = adapter.getServers();
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+index e3dbd8bda5d2d9b9d5415e62423881d0c110c20d..ecc8c1f250582755cd187c3e2d191eaf472dccec 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+@@ -85,6 +85,7 @@ import net.md_5.bungee.tab.TabList;
+ public class DownstreamBridge extends PacketHandler
+ {
+ 
++    private static final java.util.regex.Pattern PLAUSIBLE_SHA1_HASH = java.util.regex.Pattern.compile( "^[a-f0-9]{40}$" ); // Riptide - resource pack api
+     // #3246: Recent versions of MinecraftForge alter Vanilla behaviour and require a command so that the executable flag is set
+     // If the flag is not set, then the command will appear and successfully tab complete, but cannot be successfully executed
+     private static final com.mojang.brigadier.Command DUMMY_COMMAND = (context) ->
+@@ -688,6 +689,76 @@ public class DownstreamBridge extends PacketHandler
+         server.getCh().setCompressionThreshold( setCompression.getThreshold() );
+     }
+ 
++    // Riptide start - resource pack api
++    @Override
++    public void handle(com.mrivanplays.riptide.protocol.packet.ResourcePackRemove remove) throws Exception
++    {
++        com.mrivanplays.riptide.api.event.ServerResourcePackRemoveEvent event = bungee.getPluginManager().callEvent( new com.mrivanplays.riptide.api.event.ServerResourcePackRemoveEvent( con, server.getInfo(), remove.getId() ) );
++        if ( event.isCancelled() )
++        {
++            throw CancelSendSignal.INSTANCE;
++        }
++
++        if ( remove.getId() != null )
++        {
++            con.getResourcePackHandler().removeResourcePack( remove.getId() );
++        } else
++        {
++            con.getResourcePackHandler().clearAppliedPacks();
++        }
++    }
++
++    @Override
++    public void handle(com.mrivanplays.riptide.protocol.packet.ResourcePackRequest request) throws Exception
++    {
++        byte[] hash = null;
++        if ( request.getHash() != null && !request.getHash().isEmpty() && PLAUSIBLE_SHA1_HASH.matcher( request.getHash() ).matches() )
++        {
++            hash = io.netty.buffer.ByteBufUtil.decodeHexDump( request.getHash() );
++        }
++        com.mrivanplays.riptide.api.ResourcePackInfo packInfo = new com.mrivanplays.riptide.api.ResourcePackInfo( request.getId(), request.getUrl(),
++            request.getPromptMessage(), request.isForced(), hash, com.mrivanplays.riptide.api.ResourcePackInfo.Origin.DOWNSTREAM_SERVER, com.mrivanplays.riptide.api.ResourcePackInfo.Origin.DOWNSTREAM_SERVER );
++
++        com.mrivanplays.riptide.api.event.ServerResourcePackSendEvent event = bungee.getPluginManager().callEvent( new com.mrivanplays.riptide.api.event.ServerResourcePackSendEvent( packInfo, con, server.getInfo() ) );
++        if ( event.isCancelled() )
++        {
++            // write declined
++            server.unsafe().sendPacket( new com.mrivanplays.riptide.protocol.packet.ResourcePackResponse( request.getId(), request.getHash(), com.mrivanplays.riptide.protocol.packet.ResourcePackResponse.Result.DECLINED ) );
++            throw CancelSendSignal.INSTANCE;
++        }
++
++        boolean packModded = false;
++        if ( !packInfo.equals( event.getPackInfo() ) )
++        {
++            packInfo = new com.mrivanplays.riptide.api.ResourcePackInfo( event.getPackInfo().getId(), event.getPackInfo().getUrl(),
++                event.getPackInfo().getPrompt(), event.getPackInfo().isShouldForce(),
++                event.getPackInfo().getHash(), com.mrivanplays.riptide.api.ResourcePackInfo.Origin.PROXY_PLUGIN, com.mrivanplays.riptide.api.ResourcePackInfo.Origin.DOWNSTREAM_SERVER );
++            packModded = true;
++        }
++
++        if ( con.getResourcePackHandler().hasPackAppliedByHash( packInfo.getHash() ) )
++        {
++            // do not apply a pack that has already been applied
++            server.unsafe().sendPacket( new com.mrivanplays.riptide.protocol.packet.ResourcePackResponse( request.getId(), request.getHash(), com.mrivanplays.riptide.protocol.packet.ResourcePackResponse.Result.ACCEPTED ) );
++            if ( server.getCh().getEncodeVersion() >= ProtocolConstants.MINECRAFT_1_20_3 )
++            {
++                server.unsafe().sendPacket( new com.mrivanplays.riptide.protocol.packet.ResourcePackResponse( request.getId(), request.getHash(), com.mrivanplays.riptide.protocol.packet.ResourcePackResponse.Result.DOWNLOADED ) );
++            }
++            server.unsafe().sendPacket( new com.mrivanplays.riptide.protocol.packet.ResourcePackResponse( request.getId(), request.getHash(), com.mrivanplays.riptide.protocol.packet.ResourcePackResponse.Result.SUCCESSFUL ) );
++            if ( packModded )
++            {
++                bungee.getLogger().warning( "A plugin has tried to modify a resource pack provided by the backend server with a resource pack already applied, the applying is skipped." );
++            }
++            throw CancelSendSignal.INSTANCE;
++        } else
++        {
++            con.getResourcePackHandler().queueResourcePack( packInfo, server );
++            // always throw at this point, our own queue will handle sending the request
++            throw CancelSendSignal.INSTANCE;
++        }
++    }
++    // Riptide end
++
+     @Override
+     public void handle(TabCompleteResponse tabCompleteResponse) throws Exception
+     {
+@@ -951,12 +1022,37 @@ public class DownstreamBridge extends PacketHandler
+ 
+     private void callConfigEvent(Runnable runnable)
+     {
+-        PlayerConfigurationEvent event = new PlayerConfigurationEvent(
+-                con,
+-                server.isFirstLogin() ? PlayerConfigurationEvent.Reason.LOGIN : PlayerConfigurationEvent.Reason.RECONFIGURE,
+-                eventLoopCallback( (result, error) -> runnable.run() )
+-        );
++        boolean firstLogin = server.isFirstLogin(); // Riptide - resource pack api
+         server.setFirstLogin( false );
+-        bungee.getPluginManager().callEvent( event );
++
++        // Riptide start - resource pack api
++        Runnable callEvent = () ->
++        {
++            PlayerConfigurationEvent event = new PlayerConfigurationEvent(
++                    con,
++                    firstLogin ? PlayerConfigurationEvent.Reason.LOGIN : PlayerConfigurationEvent.Reason.RECONFIGURE,
++                    eventLoopCallback( (result, error) -> runnable.run() )
++            );
++            bungee.getPluginManager().callEvent( event );
++        };
++
++        if ( !firstLogin )
++        {
++            callEvent.run();
++            return;
++        }
++
++        // Send the proxy's resource pack while the client is configuring for the first time, and hold the
++        // configuration until the client answered it (like vanilla does), so the player enters the world
++        // with the pack loaded, or gets kicked during configuration if they decline a forced pack.
++        con.queueConfiguredResourcePack().thenRun( () ->
++        {
++            // completed on the event loop
++            if ( con.isConnected() && !server.isObsolete() )
++            {
++                callEvent.run();
++            }
++        } );
++        // Riptide end
+     }
+ }
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/InitialHandler.java b/proxy/src/main/java/net/md_5/bungee/connection/InitialHandler.java
+index 512c0d7368173c78551c3b7b31f3d5e6d62b5fdd..ef6da13832dff195f8c7f6180f5fcec53ade3660 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/InitialHandler.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/InitialHandler.java
+@@ -697,6 +697,7 @@ public class InitialHandler extends PacketHandler implements PendingConnection
+                 }
+ 
+                 userCon = new UserConnection( bungee, ch, getName(), InitialHandler.this );
++                userCon.setResourcePackHandler( com.mrivanplays.riptide.connection.pack.ResourcePackHandler.createFor( userCon, bungee ) ); // Riptide - resource pack api
+                 userCon.setCompressionThreshold( BungeeCord.getInstance().config.getCompressionThreshold() );
+ 
+                 if ( getVersion() < ProtocolConstants.MINECRAFT_1_20_2 )
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
+index e047666637b7ea24275c7226ca76070493152594..0d806746fc25594ce3331d463c9c6d73c42000bc 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
+@@ -107,6 +107,15 @@ public class UpstreamBridge extends PacketHandler
+             // packets which switch the protocol phase are exempt, they are what advances the server connection to the new phase
+             if ( packet.protocol != serverEncode && ( packet.packet == null || packet.packet.nextProtocol() == null ) )
+             {
++                // Riptide start - resource pack api
++                if ( packet.packet instanceof com.mrivanplays.riptide.protocol.packet.ResourcePackResponse resourcePackResponse )
++                {
++                    // The client may answer a resource pack offer (e.g. a finished download) right before it switches
++                    // to the configuration phase. It must not reach the server, but our state has to see it,
++                    // otherwise the offer stays outstanding forever and blocks the queue.
++                    con.getResourcePackHandler().onResourcePackResponse( resourcePackResponse );
++                }
++                // Riptide end
+                 return false;
+             }
+         }
+@@ -200,6 +209,17 @@ public class UpstreamBridge extends PacketHandler
+         throw CancelSendSignal.INSTANCE;
+     }
+ 
++    // Riptide start - resource pack api
++    @Override
++    public void handle(com.mrivanplays.riptide.protocol.packet.ResourcePackResponse resourcePackResponse) throws Exception
++    {
++        if ( con.getResourcePackHandler().onResourcePackResponse( resourcePackResponse ) )
++        {
++            throw CancelSendSignal.INSTANCE;
++        }
++    }
++    // Riptide end
++
+     @Override
+     public void handle(TabCompleteRequest tabComplete) throws Exception
+     {
+@@ -336,6 +356,7 @@ public class UpstreamBridge extends PacketHandler
+     @Override
+     public void handle(StartConfiguration startConfiguration) throws Exception
+     {
++        con.getResourcePackHandler().dropUnansweredPacks(); // Riptide - resource pack api
+         configureServer();
+     }
+ 
