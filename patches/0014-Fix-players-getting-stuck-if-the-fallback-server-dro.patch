@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 16:48:18 +0200
+Subject: [PATCH] Fix players getting stuck if the fallback server drops them
+ during login
+
+After the loss of a server, the lost one is still set until the player is on
+the next server. If that one closed the connection before the login was
+finished, the player was treated as if they were still on a working server and
+nothing happened. Try the next server instead, or disconnect the player if there
+is none left.
+
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/4076
+
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+index 9dfd587d523c35729fc8af1a5edb1057c1f4dd2f..f6ac435c949a093c50524ab01c0a3f64e37074b2 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+@@ -147,7 +147,26 @@ public class ServerConnector extends PacketHandler
+             // because of the extra ip forward data, also we skip the disconnect if another server is also in the
+             // pendingConnects queue because we don't want to lose the player
+             user.disconnect( "Unexpected disconnect during server login, did you forget to enable BungeeCord / IP forwarding on your server?" );
++        // Riptide start - fix players getting stuck if the fallback server drops them during login
++        } else if ( user.getServer() != null && user.isDimensionChange() && !obsolete && user.isActive() && user.getPendingConnects().isEmpty() && thisState != State.FINISHED )
++        {
++            // the player has lost the previous server, so there is none to stay on
++            ServerInfo def = user.updateAndGetNextServer( target );
++            if ( def == user.getServer().getInfo() )
++            {
++                // this is the lost one
++                def = user.updateAndGetNextServer( target );
++            }
++
++            if ( def != null )
++            {
++                user.connectNow( def, ServerConnectEvent.Reason.SERVER_DOWN_REDIRECT );
++            } else
++            {
++                user.disconnect( bungee.getTranslation( "lost_connection" ) );
++            }
+         }
++        // Riptide end
+     }
+ 
+     @Override
