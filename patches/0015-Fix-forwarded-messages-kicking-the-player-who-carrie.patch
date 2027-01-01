@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 20:07:41 +0200
+Subject: [PATCH] Fix forwarded messages kicking the player who carries them
+
+A server can forward plugin messages with ForwardToPlayer and Forward. If
+the target of ForwardToPlayer was still joining, or the data was larger than
+32767 bytes, handling the message failed, and the player whose connection it
+was sent through lost their server.
+
+Ignore the message if the target has no server yet, like for players who are
+offline, and if it is too large, as servers do not accept more than that.
+
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+index 7e327cfa6f42777a1bf754c792e2f4df52b19bba..79338c895f4f2a9cef0af67f59ae400f770587c4 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+@@ -370,6 +370,14 @@ public class DownstreamBridge extends PacketHandler
+                         // Read data from server
+                         String channel = in.readUTF();
+                         short len = in.readShort();
++                        // Riptide start - fix forwarded messages kicking the player whose connection they use
++                        if ( len < 0 )
++                        {
++                            // servers only accept up to 32767 bytes, so it could not be delivered
++                            out = null;
++                            break;
++                        }
++                        // Riptide end
+                         byte[] data = new byte[ len ];
+                         in.readFully( data );
+ 
+@@ -379,7 +387,14 @@ public class DownstreamBridge extends PacketHandler
+                         out.write( data );
+                         byte[] payload = out.toByteArray();
+ 
+-                        target.getServer().sendData( PluginMessage.BUNGEE_CHANNEL_LEGACY, payload );
++                        // Riptide start - fix forwarded messages kicking the player whose connection they use
++                        Server targetServer = target.getServer();
++                        // null while the target is still joining
++                        if ( targetServer != null )
++                        {
++                            targetServer.sendData( PluginMessage.BUNGEE_CHANNEL_LEGACY, payload );
++                        }
++                        // Riptide end
+                     }
+ 
+                     // Null out stream, important as we don't want to send to ourselves
+@@ -392,6 +407,14 @@ public class DownstreamBridge extends PacketHandler
+                     String target = in.readUTF();
+                     String channel = in.readUTF();
+                     short len = in.readShort();
++                    // Riptide start - fix forwarded messages kicking the player whose connection they use
++                    if ( len < 0 )
++                    {
++                        // servers only accept up to 32767 bytes, so it could not be delivered
++                        out = null;
++                        break;
++                    }
++                    // Riptide end
+                     byte[] data = new byte[ len ];
+                     in.readFully( data );
+ 

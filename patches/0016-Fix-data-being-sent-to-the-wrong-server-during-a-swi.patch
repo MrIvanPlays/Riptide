@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 20:07:41 +0200
+Subject: [PATCH] Fix data being sent to the wrong server during a switch
+
+ServerInfo#sendData used the connection of the first listed player. While a
+player switches, the old server still lists them, for example during
+ServerSwitchEvent, so the data went to the new server instead.
+
+Only use players who are on that server, and queue the data if there is none.
+
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java b/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
+index 7700f1d6ca6bd712dea9caebc6738c510b16fab6..73c3ef8d19c68ba020b7f6bf7b99d151251c0ed8 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
+@@ -109,11 +109,22 @@ public class BungeeServerInfo implements ServerInfo
+         Preconditions.checkNotNull( channel, "channel" );
+         Preconditions.checkNotNull( data, "data" );
+ 
+-        Server server;
++        // Riptide start - fix data being sent to the wrong server while a player switches
++        Server server = null;
+         synchronized ( players )
+         {
+-            server = ( players.isEmpty() ) ? null : players.iterator().next().getServer();
++            for ( ProxiedPlayer player : players )
++            {
++                // a player who is switching can be listed here while on another server
++                Server current = player.getServer();
++                if ( current != null && current.getInfo() == this )
++                {
++                    server = current;
++                    break;
++                }
++            }
+         }
++        // Riptide end
+ 
+         if ( server != null )
+         {
