@@ -64,7 +64,7 @@ index f8eaedcda4424c7b5c04fb8198074d8a42e70961..e047666637b7ea24275c7226ca760704
      public String toString()
      {
 diff --git a/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java b/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java
-index da52bc88d804b6c92ee2b2827e660f68d9e432c0..551963f390a618a9b3f4d276771d0661c0fcfa42 100644
+index da52bc88d804b6c92ee2b2827e660f68d9e432c0..faabe6a887c8b43bf9297368529a2a08837efef4 100644
 --- a/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java
 +++ b/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java
 @@ -23,6 +23,13 @@ import net.md_5.bungee.protocol.packet.Kick;
@@ -101,7 +101,7 @@ index da52bc88d804b6c92ee2b2827e660f68d9e432c0..551963f390a618a9b3f4d276771d0661
      public void setEncodeProtocol(Protocol protocol)
      {
          getMinecraftEncoder().setProtocol( protocol );
-+        // only the game phase has bursts worth batching, handshake, login and configuration keep flushing each packet
++        // Riptide - only the game phase has bursts worth batching, handshake, login and configuration keep flushing each packet
 +        consolidate = protocol == Protocol.GAME; // Riptide - consolidate flushes
      }
  
@@ -225,7 +225,7 @@ index da52bc88d804b6c92ee2b2827e660f68d9e432c0..551963f390a618a9b3f4d276771d0661
      {
          closed = closing = true;
 diff --git a/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java b/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java
-index 684654d25ea52a424acbd5f989c6871f33672783..77f6fef86c349efbc4f058be183076519bbcc463 100644
+index 684654d25ea52a424acbd5f989c6871f33672783..80c3c8ba8c6981d6c7abd3dece1e74f9b6a85d2c 100644
 --- a/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java
 +++ b/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java
 @@ -2,7 +2,6 @@ package net.md_5.bungee.netty;
@@ -249,7 +249,7 @@ index 684654d25ea52a424acbd5f989c6871f33672783..77f6fef86c349efbc4f058be18307651
          if ( handler != null )
          {
              handler.writabilityChanged( channel );
-+            // held back packets count towards the write buffer watermark, send them so they do not keep the channel unwritable
++            // Riptide - held back packets count towards the write buffer watermark, send them so they do not keep the channel unwritable
 +            channel.flushPending(); // Riptide - consolidate flushes
          }
      }

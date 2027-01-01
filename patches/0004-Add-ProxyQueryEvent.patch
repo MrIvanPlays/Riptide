@@ -3,7 +3,7 @@ From: Ivan Pekov <theipproductionstutorials@gmail.com>
 Date: Fri, 1 Jan 2027 00:06:16 +0200
 Subject: [PATCH] Add ProxyQueryEvent
 
-while at it, cleanup the query handling and add Event#fire shortcut
+while at it, cleanup the query handling
 
 diff --git a/api/src/main/java/com/mrivanplays/riptide/api/QueryResponse.java b/api/src/main/java/com/mrivanplays/riptide/api/QueryResponse.java
 new file mode 100644
