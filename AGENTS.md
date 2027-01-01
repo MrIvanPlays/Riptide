@@ -34,4 +34,4 @@ Before running `./gradlew rebuildPatches`, read the diff of your commit and chec
 
 - Keep patches small, and keep ported PRs close to the original.
 - Link the upstream PR in the commit message and keep its author as the commit author.
-- Never add `Co-Authored-By` or other AI attribution to commits.
+- Never credit an AI in commits, whether with `Co-Authored-By` or any other attribution. `Co-authored-by` for people is fine; keep existing ones.
