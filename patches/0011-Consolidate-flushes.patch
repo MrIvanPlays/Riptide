@@ -1,0 +1,662 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Outfluencer <git@outfluencer.dev>
+Date: Fri, 1 Jan 2027 14:21:24 +0200
+Subject: [PATCH] Consolidate flushes
+
+Every packet was flushed on its own, which costs a system call each. In the
+game phase, hold packets back until the read of the other side is complete,
+256 packets or 64 KiB are waiting, or the event loop is done with its
+current tasks.
+
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/3785
+
+Riptide changes: flush before every close, not only the ones through
+ChannelWrapper, and only flush after a read if packets are held back, both
+based on https://github.com/SpigotMC/BungeeCord/pull/3393. Add a test.
+
+Co-authored-by: Janmm14 <gitconfig1@janmm14.de>
+
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+index 5f7665986f0f772f0cbd0bed84668d73e332c54d..e3dbd8bda5d2d9b9d5415e62423881d0c110c20d 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+@@ -906,6 +906,18 @@ public class DownstreamBridge extends PacketHandler
+         }
+     }
+ 
++    // Riptide start - consolidate flushes
++    @Override
++    public void channelReadComplete(ChannelWrapper channel) throws Exception
++    {
++        if ( con.isConnected() )
++        {
++            // everything forwarded to the client during this read leaves with a single write
++            con.getCh().flushPending();
++        }
++    }
++    // Riptide end
++
+     @Override
+     public String toString()
+     {
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
+index f8eaedcda4424c7b5c04fb8198074d8a42e70961..e047666637b7ea24275c7226ca76070493152594 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/UpstreamBridge.java
+@@ -388,6 +388,19 @@ public class UpstreamBridge extends PacketHandler
+         }
+     }
+ 
++    // Riptide start - consolidate flushes
++    @Override
++    public void channelReadComplete(ChannelWrapper channel) throws Exception
++    {
++        ServerConnection server = con.getServer();
++        if ( server != null && server.isConnected() )
++        {
++            // everything forwarded to the server during this read leaves with a single write
++            server.getCh().flushPending();
++        }
++    }
++    // Riptide end
++
+     @Override
+     public String toString()
+     {
+diff --git a/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java b/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java
+index da52bc88d804b6c92ee2b2827e660f68d9e432c0..551963f390a618a9b3f4d276771d0661c0fcfa42 100644
+--- a/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java
++++ b/proxy/src/main/java/net/md_5/bungee/netty/ChannelWrapper.java
+@@ -23,6 +23,13 @@ import net.md_5.bungee.protocol.packet.Kick;
+ public class ChannelWrapper
+ {
+ 
++    // Riptide start - consolidate flushes
++    // packets held back at most, a burst of small packets then leaves with a single write, 0 disables the consolidation
++    private static final int MAX_CONSOLIDATION = Integer.getInteger( "net.md_5.bungee.flush-consolidation-limit", 256 );
++    // bytes held back at most, large packets (chunks) must not wait until a whole burst is processed
++    private static final int MAX_CONSOLIDATION_BYTES = Integer.getInteger( "net.md_5.bungee.flush-consolidation-bytes", 1 << 16 );
++    // Riptide end
++
+     private final Channel ch;
+     @Getter
+     @Setter
+@@ -38,6 +45,15 @@ public class ChannelWrapper
+     @Getter
+     @Setter
+     private int pendingCompressionThreshold = -1;
++    // Riptide start - consolidate flushes
++    // flush consolidation state, only accessed by the event loop and therefore not synchronized
++    private boolean consolidate;
++    private int consolidationCounter;
++    private int consolidationBytes;
++    private boolean flushScheduled;
++    // cached, scheduling the flush must not allocate on the hot path
++    private final Runnable flushTask = this::runScheduledFlush;
++    // Riptide end
+ 
+     public ChannelWrapper(ChannelHandlerContext ctx)
+     {
+@@ -63,6 +79,8 @@ public class ChannelWrapper
+     public void setEncodeProtocol(Protocol protocol)
+     {
+         getMinecraftEncoder().setProtocol( protocol );
++        // only the game phase has bursts worth batching, handshake, login and configuration keep flushing each packet
++        consolidate = protocol == Protocol.GAME; // Riptide - consolidate flushes
+     }
+ 
+     public void setProtocol(Protocol protocol)
+@@ -92,37 +110,100 @@ public class ChannelWrapper
+         return getMinecraftEncoder().getProtocolVersion();
+     }
+ 
++    // Riptide start - consolidate flushes
+     public void write(Object packet)
+     {
++        // checked by the calling thread, a packet sent from another thread right before a disconnect must still go out
+         if ( !closed )
+         {
+-            DefinedPacket defined = null;
+-            if ( packet instanceof PacketWrapper )
++            if ( ch.eventLoop().inEventLoop() )
+             {
+-                PacketWrapper wrapper = (PacketWrapper) packet;
+-                wrapper.setReleased( true );
+-                ch.writeAndFlush( wrapper.buf, ch.voidPromise() );
+-                defined = wrapper.packet;
++                write0( packet );
+             } else
+             {
+-                ch.writeAndFlush( packet, ch.voidPromise() );
+-                if ( packet instanceof DefinedPacket )
+-                {
+-                    defined = (DefinedPacket) packet;
+-                }
++                // plugins can send packets from any thread, the flush consolidation is confined to the event loop
++                ch.eventLoop().execute( () -> write0( packet ) );
+             }
++        }
++    }
+ 
+-            if ( defined != null )
++    private void write0(Object packet)
++    {
++        DefinedPacket defined = null;
++        if ( packet instanceof PacketWrapper )
++        {
++            PacketWrapper wrapper = (PacketWrapper) packet;
++            wrapper.setReleased( true );
++            // read before the write, afterwards the buffer belongs to the pipeline
++            consolidationBytes += wrapper.buf.readableBytes();
++            ch.write( wrapper.buf, ch.voidPromise() );
++            defined = wrapper.packet;
++        } else
++        {
++            ch.write( packet, ch.voidPromise() );
++            if ( packet instanceof DefinedPacket )
+             {
+-                Protocol nextProtocol = defined.nextProtocol();
+-                if ( nextProtocol != null )
+-                {
+-                    setEncodeProtocol( nextProtocol );
+-                }
++                defined = (DefinedPacket) packet;
++            }
++        }
++
++        // the packet is already encoded at this point, the protocol can be switched without flushing first
++        if ( defined != null )
++        {
++            Protocol nextProtocol = defined.nextProtocol();
++            if ( nextProtocol != null )
++            {
++                setEncodeProtocol( nextProtocol );
++            }
++        }
++        signalFlush();
++    }
++
++    private void signalFlush()
++    {
++        if ( !consolidate || consolidationCounter >= MAX_CONSOLIDATION || consolidationBytes >= MAX_CONSOLIDATION_BYTES )
++        {
++            forceFlush();
++        } else
++        {
++            consolidationCounter++;
++            if ( !flushScheduled )
++            {
++                // only reads of the other side flush for us, packets of plugins, commands or replies to the own side would wait
++                ch.eventLoop().execute( flushTask );
++                flushScheduled = true;
+             }
+         }
+     }
+ 
++    private void runScheduledFlush()
++    {
++        flushScheduled = false;
++        // usually the read complete of the other side has flushed already
++        flushPending();
++    }
++
++    /**
++     * Flushes the packets which are held back, if there are any, must be called
++     * from the event loop.
++     */
++    public void flushPending()
++    {
++        if ( consolidationCounter != 0 )
++        {
++            forceFlush();
++        }
++    }
++
++    private void forceFlush()
++    {
++        // reset first, a packet written by a handler during the flush has to count as held back again
++        consolidationCounter = 0;
++        consolidationBytes = 0;
++        ch.flush();
++    }
++    // Riptide end
++
+     public void markClosed()
+     {
+         closed = closing = true;
+diff --git a/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java b/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java
+index 684654d25ea52a424acbd5f989c6871f33672783..77f6fef86c349efbc4f058be183076519bbcc463 100644
+--- a/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java
++++ b/proxy/src/main/java/net/md_5/bungee/netty/HandlerBoss.java
+@@ -2,7 +2,6 @@ package net.md_5.bungee.netty;
+ 
+ import com.google.common.base.Preconditions;
+ import io.netty.channel.ChannelHandlerContext;
+-import io.netty.channel.ChannelInboundHandlerAdapter;
+ import io.netty.handler.codec.CorruptedFrameException;
+ import io.netty.handler.codec.DecoderException;
+ import io.netty.handler.codec.haproxy.HAProxyMessage;
+@@ -31,7 +30,7 @@ import net.md_5.bungee.util.QuietException;
+  * channels to maintain simple states, and only call the required, adapted
+  * methods when the channel is connected.
+  */
+-public class HandlerBoss extends ChannelInboundHandlerAdapter
++public class HandlerBoss extends io.netty.channel.ChannelDuplexHandler // Riptide - consolidate flushes, also handle close
+ {
+ 
+     @Setter
+@@ -82,6 +81,8 @@ public class HandlerBoss extends ChannelInboundHandlerAdapter
+         if ( handler != null )
+         {
+             handler.writabilityChanged( channel );
++            // held back packets count towards the write buffer watermark, send them so they do not keep the channel unwritable
++            channel.flushPending(); // Riptide - consolidate flushes
+         }
+     }
+ 
+@@ -165,6 +166,33 @@ public class HandlerBoss extends ChannelInboundHandlerAdapter
+         }
+     }
+ 
++    // Riptide start - consolidate flushes
++    @Override
++    public void channelReadComplete(ChannelHandlerContext ctx) throws Exception
++    {
++        if ( handler != null )
++        {
++            handler.channelReadComplete( channel );
++        }
++    }
++
++    @Override
++    public void close(ChannelHandlerContext ctx, io.netty.channel.ChannelPromise promise) throws Exception
++    {
++        // not every close goes through ChannelWrapper, held back packets would be lost
++        flushPending();
++        ctx.close( promise );
++    }
++
++    private void flushPending()
++    {
++        if ( channel != null )
++        {
++            channel.flushPending();
++        }
++    }
++    // Riptide end
++
+     @Override
+     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) throws Exception
+     {
+@@ -233,6 +261,7 @@ public class HandlerBoss extends ChannelInboundHandlerAdapter
+                 }
+             }
+ 
++            flushPending(); // Riptide - consolidate flushes, this close skips our own close method
+             ctx.close();
+         }
+     }
+diff --git a/proxy/src/main/java/net/md_5/bungee/netty/PacketHandler.java b/proxy/src/main/java/net/md_5/bungee/netty/PacketHandler.java
+index 7bd223d9ca73ab662df9dc5fb9c251704ac7427f..e55276aa425c36e43c84d2ee010e26028aecc6c9 100644
+--- a/proxy/src/main/java/net/md_5/bungee/netty/PacketHandler.java
++++ b/proxy/src/main/java/net/md_5/bungee/netty/PacketHandler.java
+@@ -32,4 +32,10 @@ public abstract class PacketHandler extends net.md_5.bungee.protocol.AbstractPac
+     public void writabilityChanged(ChannelWrapper channel) throws Exception
+     {
+     }
++
++    // Riptide start - consolidate flushes
++    public void channelReadComplete(ChannelWrapper channel) throws Exception
++    {
++    }
++    // Riptide end
+ }
+diff --git a/proxy/src/test/java/com/mrivanplays/riptide/FlushConsolidationTest.java b/proxy/src/test/java/com/mrivanplays/riptide/FlushConsolidationTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..6045b0ad8ecad7b3850975385775452c32f7e416
+--- /dev/null
++++ b/proxy/src/test/java/com/mrivanplays/riptide/FlushConsolidationTest.java
+@@ -0,0 +1,343 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide;
++
++import static org.junit.jupiter.api.Assertions.*;
++import io.netty.bootstrap.Bootstrap;
++import io.netty.bootstrap.ServerBootstrap;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.Channel;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.channel.ChannelInboundHandlerAdapter;
++import io.netty.channel.ChannelInitializer;
++import io.netty.channel.ChannelOutboundHandlerAdapter;
++import io.netty.channel.EventLoopGroup;
++import io.netty.channel.MultiThreadIoEventLoopGroup;
++import io.netty.channel.embedded.EmbeddedChannel;
++import io.netty.channel.nio.NioIoHandler;
++import io.netty.channel.socket.nio.NioServerSocketChannel;
++import io.netty.channel.socket.nio.NioSocketChannel;
++import java.net.InetAddress;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.TimeUnit;
++import net.md_5.bungee.connection.PingHandler;
++import net.md_5.bungee.netty.ChannelWrapper;
++import net.md_5.bungee.netty.HandlerBoss;
++import net.md_5.bungee.protocol.MinecraftEncoder;
++import net.md_5.bungee.protocol.PacketWrapper;
++import net.md_5.bungee.protocol.Protocol;
++import net.md_5.bungee.protocol.ProtocolConstants;
++import org.junit.jupiter.api.Test;
++
++public class FlushConsolidationTest
++{
++
++    private static final int MAX_PACKETS = 256;
++    private static final int MAX_BYTES = 1 << 16;
++
++    private final FlushCounter flushes = new FlushCounter();
++    private final Handler handler = new Handler();
++    private int written;
++
++    @Test
++    public void testScheduledFlush()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( 10, 4 );
++        assertSent( ch, 0, 0 );
++
++        ( (LoopChannel) ch ).runLoop();
++        assertSent( ch, 10, 1 );
++
++        // must be scheduled again for the next packets
++        write( 5, 4 );
++        ( (LoopChannel) ch ).runLoop();
++        assertSent( ch, 15, 2 );
++    }
++
++    @Test
++    public void testFlushPending()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        handler.channel.flushPending();
++        assertSent( ch, 0, 0 );
++
++        write( 10, 4 );
++        handler.channel.flushPending();
++        assertSent( ch, 10, 1 );
++
++        // nothing is left for the scheduled flush
++        ( (LoopChannel) ch ).runLoop();
++        handler.channel.flushPending();
++        assertSent( ch, 10, 1 );
++    }
++
++    @Test
++    public void testPacketLimit()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( MAX_PACKETS, 4 );
++        assertSent( ch, 0, 0 );
++        write( 1, 4 );
++        assertSent( ch, MAX_PACKETS + 1, 1 );
++    }
++
++    @Test
++    public void testByteLimit()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( 3, MAX_BYTES / 4 );
++        assertSent( ch, 0, 0 );
++        write( 1, MAX_BYTES / 4 );
++        assertSent( ch, 4, 1 );
++
++        // the bytes are counted from zero again
++        write( 3, MAX_BYTES / 4 );
++        assertSent( ch, 4, 1 );
++        handler.channel.flushPending();
++        assertSent( ch, 7, 2 );
++    }
++
++    @Test
++    public void testOnlyGamePhase()
++    {
++        for ( Protocol protocol : new Protocol[]
++        {
++            Protocol.HANDSHAKE, Protocol.STATUS, Protocol.LOGIN, Protocol.CONFIGURATION
++        } )
++        {
++            flushes.count = 0;
++            written = 0;
++            EmbeddedChannel ch = channel( protocol );
++            write( 3, 4 );
++            assertEquals( 3, flushes.count, protocol.toString() );
++            ch.finishAndReleaseAll();
++        }
++    }
++
++    @Test
++    public void testLeavingGamePhase()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( 3, 4 );
++        handler.channel.setEncodeProtocol( Protocol.CONFIGURATION );
++        write( 1, 4 );
++        assertSent( ch, 4, 1 );
++    }
++
++    @Test
++    public void testCloseThroughWrapper()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( 3, 4 );
++        handler.channel.close();
++        assertFalse( ch.isOpen() );
++        // the wrapper always flushes, so there is nothing left for the flush of HandlerBoss
++        assertSent( ch, 3, 2 );
++    }
++
++    /**
++     * Plugins and other handlers can close the channel without the wrapper.
++     */
++    @Test
++    public void testCloseChannel()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( 3, 4 );
++        ch.close();
++        assertFalse( ch.isOpen() );
++        assertSent( ch, 3, 1 );
++    }
++
++    @Test
++    public void testCloseAfterException()
++    {
++        EmbeddedChannel ch = channel( Protocol.GAME );
++        write( 3, 4 );
++        ch.pipeline().fireExceptionCaught( new Exception( "test" ) );
++        assertFalse( ch.isOpen() );
++        assertSent( ch, 3, 1 );
++    }
++
++    /**
++     * Packets sent by another thread right before it closes the channel must
++     * all arrive in order.
++     */
++    @Test
++    public void testOtherThread() throws Exception
++    {
++        int packets = MAX_PACKETS * 4 + 10;
++        ByteBuf received = Unpooled.buffer();
++        CountDownLatch closed = new CountDownLatch( 1 );
++        EventLoopGroup group = new MultiThreadIoEventLoopGroup( 2, NioIoHandler.newFactory() );
++        try
++        {
++            Channel server = new ServerBootstrap().group( group ).channel( NioServerSocketChannel.class ).childHandler( new ChannelInboundHandlerAdapter()
++            {
++                @Override
++                public void channelRead(ChannelHandlerContext ctx, Object msg)
++                {
++                    ByteBuf buf = (ByteBuf) msg;
++                    received.writeBytes( buf );
++                    buf.release();
++                }
++
++                @Override
++                public void channelInactive(ChannelHandlerContext ctx)
++                {
++                    closed.countDown();
++                }
++            } ).bind( InetAddress.getLoopbackAddress(), 0 ).sync().channel();
++            Channel ch = new Bootstrap().group( group ).channel( NioSocketChannel.class ).handler( new ChannelInitializer<Channel>()
++            {
++                @Override
++                protected void initChannel(Channel ch)
++                {
++                    addHandlers( ch, Protocol.GAME );
++                }
++            } ).connect( server.localAddress() ).sync().channel();
++            // channelActive, which creates the wrapper, may still be running
++            ch.eventLoop().submit( () -> handler.channel.setEncodeProtocol( Protocol.GAME ) ).sync();
++
++            write( packets, 4 );
++            ch.close().sync();
++
++            assertTrue( closed.await( 10, TimeUnit.SECONDS ) );
++            assertEquals( packets * 4, received.readableBytes() );
++            for ( int i = 0; i < packets; i++ )
++            {
++                assertEquals( i, received.readInt() );
++            }
++            assertTrue( flushes.count < packets, "flushed for every packet" );
++        } finally
++        {
++            group.shutdownGracefully( 0, 1, TimeUnit.SECONDS ).sync();
++        }
++    }
++
++    private EmbeddedChannel channel(Protocol protocol)
++    {
++        LoopChannel ch = new LoopChannel();
++        addHandlers( ch, protocol );
++        ch.pipeline().fireChannelActive();
++        handler.channel.setEncodeProtocol( protocol );
++        ch.holdTasks = true;
++        return ch;
++    }
++
++    private void addHandlers(Channel ch, Protocol protocol)
++    {
++        HandlerBoss boss = new HandlerBoss();
++        boss.setHandler( handler );
++        ch.pipeline().addLast( flushes, new MinecraftEncoder( protocol, true, ProtocolConstants.MINECRAFT_1_21_11 ), boss );
++    }
++
++    // writes packets which start with their number
++    private void write(int packets, int size)
++    {
++        for ( int i = 0; i < packets; i++ )
++        {
++            ByteBuf buf = Unpooled.buffer( size ).writeInt( written++ ).writeZero( size - 4 );
++            handler.channel.write( new PacketWrapper( null, buf, Protocol.GAME ) );
++        }
++    }
++
++    // checks how many packets have been sent so far, and with how many flushes
++    private void assertSent(EmbeddedChannel ch, int packets, int flushCount)
++    {
++        assertEquals( flushCount, flushes.count );
++        assertEquals( packets, ch.outboundMessages().size() );
++        int expected = 0;
++        for ( Object message : ch.outboundMessages() )
++        {
++            assertEquals( expected++, ( (ByteBuf) message ).getInt( 0 ) );
++        }
++    }
++
++    /**
++     * EmbeddedChannel runs scheduled tasks after every write, but a real event
++     * loop first finishes what it is doing.
++     */
++    private static class LoopChannel extends EmbeddedChannel
++    {
++
++        private boolean holdTasks;
++
++        @Override
++        public void runPendingTasks()
++        {
++            if ( !holdTasks )
++            {
++                super.runPendingTasks();
++            }
++        }
++
++        private void runLoop()
++        {
++            super.runPendingTasks();
++        }
++    }
++
++    private static class FlushCounter extends ChannelOutboundHandlerAdapter
++    {
++
++        private volatile int count;
++
++        @Override
++        public boolean isSharable()
++        {
++            return true;
++        }
++
++        @Override
++        public void flush(ChannelHandlerContext ctx)
++        {
++            count++;
++            ctx.flush();
++        }
++    }
++
++    /**
++     * A PingHandler because HandlerBoss does not use the logger for it.
++     */
++    private static class Handler extends PingHandler
++    {
++
++        private ChannelWrapper channel;
++
++        private Handler()
++        {
++            super( null, null, 0 );
++        }
++
++        @Override
++        public void connected(ChannelWrapper channel)
++        {
++            this.channel = channel;
++        }
++
++        @Override
++        public void disconnected(ChannelWrapper channel)
++        {
++        }
++
++        @Override
++        public void exception(Throwable t)
++        {
++        }
++    }
++}
