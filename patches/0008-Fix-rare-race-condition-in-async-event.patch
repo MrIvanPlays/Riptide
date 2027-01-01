@@ -3,7 +3,9 @@ From: Ivan Pekov <theipproductionstutorials@gmail.com>
 Date: Fri, 1 Jan 2027 13:33:44 +0200
 Subject: [PATCH] Fix rare race condition in async event
 
-already a pr opened upstream, stays until it is merged
+Stays until the pull request is merged upstream.
+
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/4072
 
 diff --git a/api/src/main/java/net/md_5/bungee/api/event/AsyncEvent.java b/api/src/main/java/net/md_5/bungee/api/event/AsyncEvent.java
 index cf85ca06d75ca4f5fa0d9b82717e85c50087456a..23de51c58da75e0064b6a4c45ab710c5fa519e91 100644

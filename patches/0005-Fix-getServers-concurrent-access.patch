@@ -3,7 +3,9 @@ From: Ivan Pekov <theipproductionstutorials@gmail.com>
 Date: Fri, 1 Jan 2027 00:32:55 +0200
 Subject: [PATCH] Fix getServers() concurrent access
 
-There is a open PR upstrea, until then this stays here.
+Stays until the pull request is merged upstream.
+
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/4074
 
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 index 59904c9e1f86d9e99d263a0b45df69c190ae6b4a..72012fdaab79f93952e54b6e243b9af8644b7de2 100644
