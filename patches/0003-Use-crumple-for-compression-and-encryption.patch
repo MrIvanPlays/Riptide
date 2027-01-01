@@ -300,7 +300,7 @@ index 0000000000000000000000000000000000000000..12dbcb16caba394dede88b64036cc0f2
 +}
 diff --git a/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..6810b7f7becbe8125c38d7ac3e531482fa11d20a
+index 0000000000000000000000000000000000000000..ca3986a40bee557c8a16660c57bf66f5e53e3542
 --- /dev/null
 +++ b/proxy/src/main/java/com/mrivanplays/riptide/CrumpleNatives.java
 @@ -0,0 +1,53 @@
@@ -327,18 +327,18 @@ index 0000000000000000000000000000000000000000..6810b7f7becbe8125c38d7ac3e531482
 +import io.papermc.crumple.CrumpleOptions;
 +import java.util.logging.Level;
 +import java.util.logging.Logger;
++import lombok.AccessLevel;
++import lombok.NoArgsConstructor;
 +
 +/**
 + * Loads crumple once, on first use.
 + */
++@NoArgsConstructor(access = AccessLevel.PRIVATE)
 +public final class CrumpleNatives
 +{
 +
-+    static final CrumpleLoadResult LOADED = Crumple.load( CrumpleOptions.defaults().withNativesEnabled( !Boolean.getBoolean( "net.md_5.bungee.native.disable" ) ) );
-+
-+    private CrumpleNatives()
-+    {
-+    }
++    static final CrumpleLoadResult LOADED = Crumple.load( CrumpleOptions.defaults()
++            .withNativesEnabled( !Boolean.getBoolean( "net.md_5.bungee.native.disable" ) ) );
 +
 +    public static void logLoaded(Logger logger)
 +    {
