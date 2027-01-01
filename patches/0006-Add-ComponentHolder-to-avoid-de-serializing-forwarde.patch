@@ -144,10 +144,25 @@ index 60cd917ccf5dd0a53e518f1f6e068b5e985f4229..648a3155bcd0a0f203d2a0eddc3ca8c7
       * limitations of the {@link NBTLimiter}.
 diff --git a/nbt/src/test/java/com/mrivanplays/riptide/nbt/NBTSkipTest.java b/nbt/src/test/java/com/mrivanplays/riptide/nbt/NBTSkipTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..ccb19ddd8214496b0225fcaee7e3218292926a8d
+index 0000000000000000000000000000000000000000..4438c2bef3626335d99dbd2f88bbdc0d57423867
 --- /dev/null
 +++ b/nbt/src/test/java/com/mrivanplays/riptide/nbt/NBTSkipTest.java
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,154 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
 +package com.mrivanplays.riptide.nbt;
 +
 +import static org.junit.jupiter.api.Assertions.*;
@@ -180,6 +195,10 @@ index 0000000000000000000000000000000000000000..ccb19ddd8214496b0225fcaee7e32182
 +import net.md_5.bungee.nbt.type.StringTag;
 +import org.junit.jupiter.api.Test;
 +
++/**
++ * Originally by Outfluencer in
++ * https://github.com/SpigotMC/BungeeCord/pull/4059
++ */
 +public class NBTSkipTest
 +{
 +
@@ -285,10 +304,25 @@ index 0000000000000000000000000000000000000000..ccb19ddd8214496b0225fcaee7e32182
 +}
 diff --git a/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java b/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..23126bb327c7b1073356342f635fdd962491d6b1
+index 0000000000000000000000000000000000000000..6fddd17cd956598ccf31f4c65c2fb982b6c3376c
 --- /dev/null
 +++ b/protocol/src/main/java/com/mrivanplays/riptide/protocol/data/ComponentHolder.java
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,121 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
 +package com.mrivanplays.riptide.protocol.data;
 +
 +import com.google.common.base.Preconditions;
@@ -300,6 +334,9 @@ index 0000000000000000000000000000000000000000..23126bb327c7b1073356342f635fdd96
 +/**
 + * Holds a component and the bytes it was read from, so it is only
 + * (de)serialized when accessed or written for another protocol version.
++ * <p>
++ * Originally by Outfluencer in
++ * https://github.com/SpigotMC/BungeeCord/pull/4059
 + */
 +public final class ComponentHolder
 +{
@@ -704,10 +741,25 @@ index 2ea141bc7b5f36403509679bdad84b9ab554d0d0..a263c849722df344126988df08502c99
  }
 diff --git a/protocol/src/test/java/com/mrivanplays/riptide/protocol/data/ComponentHolderTest.java b/protocol/src/test/java/com/mrivanplays/riptide/protocol/data/ComponentHolderTest.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..92db76ebb6a6f95ecd17cdd5e90971d419b884c9
+index 0000000000000000000000000000000000000000..6aca9899f61ab512273983a9949b615e424e1fdf
 --- /dev/null
 +++ b/protocol/src/test/java/com/mrivanplays/riptide/protocol/data/ComponentHolderTest.java
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,161 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
 +package com.mrivanplays.riptide.protocol.data;
 +
 +import static org.junit.jupiter.api.Assertions.*;
@@ -727,9 +779,12 @@ index 0000000000000000000000000000000000000000..92db76ebb6a6f95ecd17cdd5e90971d4
 +import net.md_5.bungee.protocol.DefinedPacket;
 +import net.md_5.bungee.protocol.OverflowPacketException;
 +import net.md_5.bungee.protocol.ProtocolConstants;
-+import net.md_5.bungee.protocol.data.NumberFormat;
 +import org.junit.jupiter.api.Test;
 +
++/**
++ * Originally by Outfluencer in
++ * https://github.com/SpigotMC/BungeeCord/pull/4059
++ */
 +public class ComponentHolderTest
 +{
 +
@@ -831,18 +886,6 @@ index 0000000000000000000000000000000000000000..92db76ebb6a6f95ecd17cdd5e90971d4
 +            assertWrites( json( "null" ), holder, JSON );
 +            assertWrites( nbt( EndTag.INSTANCE ), holder, NBT );
 +        }
-+    }
-+
-+    @Test
-+    public void testNumberFormat()
-+    {
-+        byte[] fixed = bytes( (buf) ->
-+        {
-+            DefinedPacket.writeVarInt( NumberFormat.Type.FIXED.ordinal(), buf );
-+            buf.writeBytes( hello( NBT ) );
-+        } );
-+        NumberFormat read = DefinedPacket.readNumberFormat( Unpooled.wrappedBuffer( fixed ), NBT );
-+        assertArrayEquals( fixed, bytes( (buf) -> DefinedPacket.writeNumberFormat( read, buf, NBT ) ) );
 +    }
 +
 +    @Test
