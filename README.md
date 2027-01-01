@@ -26,6 +26,8 @@ The jar ends up in `build/libs/Riptide.jar`.
 3. Run `./gradlew rebuildPatches`.
 4. Commit the changes in `patches/` to this repository.
 
+Mark changes to BungeeCord files with `// Riptide - <reason>`, or `// Riptide start - <reason>` and `// Riptide end` around a block. `rebuildPatches` and `finishEdit` fail if a patch changes a BungeeCord file without any such comment.
+
 ### Editing an existing patch
 
 1. Run `./gradlew editPatch --patch=2` (the number in the patch's file name; leave out `--patch` to list them).

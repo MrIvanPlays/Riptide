@@ -77,6 +77,7 @@ abstract class ForkTask : DefaultTask() {
         if (gitExit(fork, "merge-base", "--is-ancestor", BASE_REF, "HEAD") != 0) {
             throw GradleException("HEAD of ${fork.name} is not based on the BungeeCord commit the patches were applied to.")
         }
+        checkMarkers()
 
         // Generate into a temporary directory first, so that a failure can't lose the existing patches
         val generated = temporaryDir
@@ -95,7 +96,62 @@ abstract class ForkTask : DefaultTask() {
         logger.lifecycle("Saved ${files.size} patch(es) to ${patches.name}/")
     }
 
+    /** Fails if a commit adds lines to an upstream file without marking any of them with a Riptide comment. */
+    private fun checkMarkers() {
+        val upstreamFiles = gitOutput(fork, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", BASE_REF)
+            ?.lines()?.toSet() ?: throw GradleException("Could not list the BungeeCord files.")
+        val commits = gitOutput(fork, "log", "--reverse", "--format=%H %s", "$BASE_REF..HEAD")
+            ?: throw GradleException("Could not list the commits in ${fork.name}.")
+
+        val problems = commits.lines().filter { it.isNotEmpty() }.flatMapIndexed { i, line ->
+            val subject = line.substringAfter(' ')
+            if (subject in UNMARKED_PATCHES) return@flatMapIndexed emptyList()
+            unmarkedFiles(line.substringBefore(' ')).filter { it in upstreamFiles }.map { "  ${i + 1} ($subject): $it" }
+        }
+        if (problems.isNotEmpty()) {
+            throw GradleException(
+                "These patches change BungeeCord files without a Riptide comment:\n${problems.joinToString("\n")}\n\n" +
+                    "Mark changed lines with `// Riptide - <reason>`, or blocks with `// Riptide start - <reason>` and " +
+                    "`// Riptide end`. See AGENTS.md. To fix a patch, run editPatch --patch=<number>, then finishEdit."
+            )
+        }
+    }
+
+    /** The files the commit adds lines to, but none with a Riptide comment or inside a marked block. */
+    private fun unmarkedFiles(commit: String): List<String> {
+        // Whole files as context, because a change can be inside a block marked by an earlier patch
+        val diff = gitOutput(
+            fork, "-c", "core.quotePath=false", "show", "--format=", "--no-color", "--no-ext-diff", "--no-renames",
+            "--diff-filter=M", "--src-prefix=a/", "--dst-prefix=b/", "--unified=1000000", commit
+        ) ?: throw GradleException("Could not read commit $commit in ${fork.name}.")
+
+        return diff.split(Regex("^diff --git ", RegexOption.MULTILINE)).drop(1).mapNotNull { file ->
+            val lines = file.lines()
+            val body = lines.dropWhile { !it.startsWith("@@") }.drop(1)
+            var inBlock = false
+            var added = false
+            var marked = false
+            for (line in body) {
+                if (line.startsWith("-")) continue
+                val marker = MARKER.find(line)
+                if (marker?.groupValues?.get(1) == "start") inBlock = true
+                if (line.startsWith("+")) {
+                    added = true
+                    if (inBlock || marker != null) marked = true
+                }
+                if (marker?.groupValues?.get(1) == "end") inBlock = false
+            }
+            if (added && !marked) lines.first { it.startsWith("+++ b/") }.removePrefix("+++ b/").trimEnd() else null
+        }
+    }
+
     protected companion object {
+        /** Subjects of patches which need no Riptide comments. */
+        val UNMARKED_PATCHES = setOf("Rebrand to Riptide")
+
+        /** A Riptide comment in Java, XML, or YAML and properties files. */
+        val MARKER = Regex("""(?://|/\*|<!--|#)\s*Riptide\b(?: (start|end)\b)?""")
+
         /** The BungeeCord commit the patches were last applied to. */
         const val BASE_REF = "refs/riptide/base"
 
@@ -274,7 +330,7 @@ tasks.register<ApplyPatches>("applyPatches") {
 }
 
 tasks.register<RebuildPatches>("rebuildPatches") {
-    description = "Saves the commits in Riptide-Proxy to patches/."
+    description = "Saves the commits in Riptide-Proxy to patches/. Fails if a changed BungeeCord file has no Riptide comment."
 }
 
 tasks.register<EditPatch>("editPatch") {
