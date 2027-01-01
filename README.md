@@ -19,6 +19,8 @@ Some patches will stay in Riptide only, because they were rejected upstream or a
 
 Patches taken from a pull request keep their original author and link to it. Expect some changes to be less tested than BungeeCord itself, and report problems here rather than upstream.
 
+The plugin API that Riptide adds on top of BungeeCord (everything in `com.mrivanplays.riptide`, and the methods that use it) is **unstable**. If upstream accepts a pull request we include, our version of its API is **removed completely**, and plugins using it have to be updated to the upstream one.
+
 ## Building
 
 Requires Git, Maven 3.7+ and JDK 25 or newer (`mvn` on the `PATH`). Running Riptide also needs Java 25 or newer, because of [crumple](https://github.com/PaperMC/crumple). On Windows use `.\gradlew`.
