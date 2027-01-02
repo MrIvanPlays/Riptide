@@ -1,0 +1,441 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Sat, 2 Jan 2027 08:02:49 +0200
+Subject: [PATCH] Use Log4j for logging
+
+Replace our own queue, log file handling and formatting with Log4j, and our
+SLF4J provider with the one of Log4j. Plugins still get java.util.logging
+loggers, which now pass everything on to Log4j.
+
+The output, the names of the log files and levels, and the system properties
+stay the same. Logging can be configured with -Dlog4j2.configurationFile.
+
+If the queue is full, INFO and below is dropped instead of using more and more
+memory. The last messages on shutdown are no longer missing in the log file.
+
+SLF4J loggers now have their own names and levels, and can be used before the
+proxy is created.
+
+diff --git a/log/pom.xml b/log/pom.xml
+index 9516cd9d4cd608b7584bb5d001d5fd8b16b9831f..202249ad251c699a773c86b44bfea30d75b0a48f 100644
+--- a/log/pom.xml
++++ b/log/pom.xml
+@@ -31,5 +31,43 @@
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
++        <!-- Riptide start - use Log4j -->
++        <dependency>
++            <groupId>org.apache.logging.log4j</groupId>
++            <artifactId>log4j-core</artifactId>
++            <version>2.26.1</version>
++            <scope>compile</scope>
++        </dependency>
++        <dependency>
++            <groupId>org.apache.logging.log4j</groupId>
++            <artifactId>log4j-jul</artifactId>
++            <version>2.26.1</version>
++            <scope>compile</scope>
++        </dependency>
++        <!-- Riptide end -->
+     </dependencies>
++
++    <!-- Riptide start - index our Log4j plugins -->
++    <build>
++        <plugins>
++            <plugin>
++                <groupId>org.apache.maven.plugins</groupId>
++                <artifactId>maven-compiler-plugin</artifactId>
++                <configuration>
++                    <annotationProcessorPaths combine.children="append">
++                        <annotationProcessorPath>
++                            <groupId>org.apache.logging.log4j</groupId>
++                            <artifactId>log4j-core</artifactId>
++                            <version>2.26.1</version>
++                        </annotationProcessorPath>
++                    </annotationProcessorPaths>
++                    <compilerArgs>
++                        <arg>-Alog4j.graalvm.groupId=${project.groupId}</arg>
++                        <arg>-Alog4j.graalvm.artifactId=${project.artifactId}</arg>
++                    </compilerArgs>
++                </configuration>
++            </plugin>
++        </plugins>
++    </build>
++    <!-- Riptide end -->
+ </project>
+diff --git a/log/src/main/java/com/mrivanplays/riptide/log/LogLevelLookup.java b/log/src/main/java/com/mrivanplays/riptide/log/LogLevelLookup.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e571c87c2be8378858ace2c82540cc2b06ad776
+--- /dev/null
++++ b/log/src/main/java/com/mrivanplays/riptide/log/LogLevelLookup.java
+@@ -0,0 +1,69 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.log;
++
++import org.apache.logging.log4j.Level;
++import org.apache.logging.log4j.core.LogEvent;
++import org.apache.logging.log4j.core.config.plugins.Plugin;
++import org.apache.logging.log4j.core.lookup.StrLookup;
++import org.apache.logging.log4j.jul.LevelTranslator;
++
++/**
++ * Makes the log level properties of BungeeCord usable in log4j2.xml. They take
++ * the level names of java.util.logging, which Log4j does not know.
++ */
++@Plugin(name = "riptide", category = StrLookup.CATEGORY)
++public final class LogLevelLookup implements StrLookup
++{
++
++    @Override
++    public String lookup(String key)
++    {
++        Level console = level( "net.md_5.bungee.console-log-level" );
++        Level file = level( "net.md_5.bungee.file-log-level" );
++
++        switch ( key )
++        {
++            case "console-level":
++                return console.name();
++            case "file-level":
++                return file.name();
++            case "root-level":
++                // Skip messages early which neither of them prints
++                return ( console.isLessSpecificThan( file ) ? console : file ).name();
++            default:
++                return null;
++        }
++    }
++
++    @Override
++    public String lookup(LogEvent event, String key)
++    {
++        return lookup( key );
++    }
++
++    private static Level level(String property)
++    {
++        String name = System.getProperty( property, "INFO" );
++        try
++        {
++            return LevelTranslator.toLevel( java.util.logging.Level.parse( name ) );
++        } catch ( IllegalArgumentException ex )
++        {
++            return Level.toLevel( name, Level.INFO ); // also allow the names of Log4j
++        }
++    }
++}
+diff --git a/log/src/main/java/com/mrivanplays/riptide/log/RiptideConsoleAppender.java b/log/src/main/java/com/mrivanplays/riptide/log/RiptideConsoleAppender.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c445e11d4bf6331a292a4c236d767742fa57beeb
+--- /dev/null
++++ b/log/src/main/java/com/mrivanplays/riptide/log/RiptideConsoleAppender.java
+@@ -0,0 +1,108 @@
++/*
++ * Copyright 2026 Ivan Pekov
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *     http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.mrivanplays.riptide.log;
++
++import java.io.PrintStream;
++import java.io.Serializable;
++import java.util.concurrent.TimeUnit;
++import net.md_5.bungee.api.ChatColor;
++import net.md_5.bungee.log.ColouredWriter;
++import org.apache.logging.log4j.LogManager;
++import org.apache.logging.log4j.core.Appender;
++import org.apache.logging.log4j.core.Core;
++import org.apache.logging.log4j.core.Filter;
++import org.apache.logging.log4j.core.Layout;
++import org.apache.logging.log4j.core.LogEvent;
++import org.apache.logging.log4j.core.appender.AbstractAppender;
++import org.apache.logging.log4j.core.config.Property;
++import org.apache.logging.log4j.core.config.plugins.Plugin;
++import org.apache.logging.log4j.core.config.plugins.PluginAttribute;
++import org.apache.logging.log4j.core.config.plugins.PluginElement;
++import org.apache.logging.log4j.core.config.plugins.PluginFactory;
++import org.jline.reader.LineReader;
++import org.jline.utils.AttributedString;
++
++/**
++ * Prints above the input line of the console.
++ */
++@Plugin(name = "RiptideConsole", category = Core.CATEGORY_NAME, elementType = Appender.ELEMENT_TYPE)
++public final class RiptideConsoleAppender extends AbstractAppender
++{
++
++    // Kept, because they are redirected to the logger later
++    private static final PrintStream STDOUT = System.out;
++    private static final PrintStream STDERR = System.err;
++    private static volatile ColouredWriter console;
++
++    private RiptideConsoleAppender(String name, Filter filter, Layout<? extends Serializable> layout)
++    {
++        super( name, filter, layout, true, Property.EMPTY_ARRAY );
++    }
++
++    @PluginFactory
++    public static RiptideConsoleAppender create(@PluginAttribute("name") String name, @PluginElement("Filter") Filter filter, @PluginElement("Layout") Layout<? extends Serializable> layout)
++    {
++        return new RiptideConsoleAppender( name, filter, layout );
++    }
++
++    /**
++     * Sets the console to print to. Until then, messages go to stdout without
++     * colours.
++     *
++     * @param reader the reader of the console
++     */
++    public static void setReader(LineReader reader)
++    {
++        console = new ColouredWriter( reader );
++    }
++
++    /**
++     * Writes all queued messages, stops the logger and restores System.out and
++     * System.err, so that later output is not lost. Gives up after a while, as a
++     * frozen console would otherwise keep the proxy from stopping.
++     */
++    public static void stopLogging()
++    {
++        Thread thread = new Thread( LogManager::shutdown, "Log4j Shutdown" );
++        thread.setDaemon( true );
++        thread.start();
++        try
++        {
++            thread.join( TimeUnit.SECONDS.toMillis( 10 ) );
++        } catch ( InterruptedException ex )
++        {
++            Thread.currentThread().interrupt();
++        }
++
++        System.setOut( STDOUT );
++        System.setErr( STDERR );
++    }
++
++    @Override
++    public void append(LogEvent event)
++    {
++        String message = getLayout().toSerializable( event ).toString();
++        ColouredWriter writer = console;
++        if ( writer != null )
++        {
++            writer.print( message );
++        } else
++        {
++            STDOUT.print( ChatColor.stripColor( AttributedString.stripAnsi( message ) ) );
++            STDOUT.flush();
++        }
++    }
++}
+diff --git a/log/src/main/java/net/md_5/bungee/log/BungeeLogger.java b/log/src/main/java/net/md_5/bungee/log/BungeeLogger.java
+index 6cbd0b3534f37fe5d58d250b8077e531d37210d7..3fce748110de21eba9440eef6df41d0f8ca808f9 100644
+--- a/log/src/main/java/net/md_5/bungee/log/BungeeLogger.java
++++ b/log/src/main/java/net/md_5/bungee/log/BungeeLogger.java
+@@ -1,7 +1,5 @@
+ package net.md_5.bungee.log;
+ 
+-import java.io.IOException;
+-import java.util.logging.FileHandler;
+ import java.util.logging.Level;
+ import java.util.logging.LogRecord;
+ import java.util.logging.Logger;
+@@ -10,38 +8,22 @@ import org.jline.reader.LineReader;
+ public class BungeeLogger extends Logger
+ {
+ 
+-    private final LogDispatcher dispatcher = new LogDispatcher( this );
+-
+     public BungeeLogger(String loggerName, String filePattern, LineReader reader)
+     {
+         super( loggerName, null );
+         setLevel( Level.ALL );
+         setUseParentHandlers( false );
+ 
+-        try
+-        {
+-            FileHandler fileHandler = new FileHandler( filePattern, 1 << 24, 8, true );
+-            fileHandler.setLevel( Level.parse( System.getProperty( "net.md_5.bungee.file-log-level", "INFO" ) ) );
+-            fileHandler.setFormatter( new ConciseFormatter( false ) );
+-            addHandler( fileHandler );
+-
+-            ColouredWriter consoleHandler = new ColouredWriter( reader );
+-            consoleHandler.setLevel( Level.parse( System.getProperty( "net.md_5.bungee.console-log-level", "INFO" ) ) );
+-            consoleHandler.setFormatter( new ConciseFormatter( true ) );
+-            addHandler( consoleHandler );
+-        } catch ( IOException ex )
+-        {
+-            System.err.println( "Could not register logger!" );
+-            ex.printStackTrace();
+-        }
+-
+-        dispatcher.start();
++        // Riptide start - use Log4j, see log4j2.xml for the file and the levels
++        com.mrivanplays.riptide.log.RiptideConsoleAppender.setReader( reader );
++        addHandler( new org.apache.logging.log4j.jul.Log4jBridgeHandler( false, null, false ) );
++        // Riptide end
+     }
+ 
+     @Override
+     public void log(LogRecord record)
+     {
+-        dispatcher.queue( record );
++        doLog( record ); // Riptide - use Log4j, which has its own queue
+     }
+ 
+     void doLog(LogRecord record)
+diff --git a/log/src/main/resources/log4j2.component.properties b/log/src/main/resources/log4j2.component.properties
+new file mode 100644
+index 0000000000000000000000000000000000000000..e53c4c6ba80d32f104fc88ade881f4834df79c2f
+--- /dev/null
++++ b/log/src/main/resources/log4j2.component.properties
+@@ -0,0 +1,7 @@
++# Drop INFO and below instead of blocking the network threads if the queue is full
++log4j2.asyncQueueFullPolicy=Discard
++log4j2.discardThreshold=INFO
++# BungeeCord stops the logger itself, after its last message
++log4j2.shutdownHookEnabled=false
++# One configuration for the proxy and all plugins
++log4j2.contextSelector=org.apache.logging.log4j.core.selector.BasicContextSelector
+diff --git a/log/src/main/resources/log4j2.xml b/log/src/main/resources/log4j2.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..abc668ca1f044d122e90ce77fbd168529207d520
+--- /dev/null
++++ b/log/src/main/resources/log4j2.xml
+@@ -0,0 +1,38 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!-- To change this, copy it and start with -Dlog4j2.configurationFile=<file> -->
++<Configuration status="WARN">
++    <Properties>
++        <Property name="date">%d{${sys:net.md_5.bungee.log-date-format:-HH:mm:ss}}</Property>
++        <!-- The level names of java.util.logging, as in BungeeCord -->
++        <Property name="level">%level{FATAL=SEVERE, ERROR=SEVERE, WARN=WARNING, DEBUG=FINE, TRACE=FINER}</Property>
++        <Property name="colours">FATAL=red bold, ERROR=red bold, WARN=yellow bold, INFO=blue bold, CONFIG=cyan bold, DEBUG=cyan bold, TRACE=cyan bold, FINEST=cyan bold</Property>
++    </Properties>
++    <!-- The levels of java.util.logging which Log4j does not have, same values as in its LevelTranslator -->
++    <CustomLevels>
++        <CustomLevel name="CONFIG" intLevel="450"/>
++        <CustomLevel name="FINEST" intLevel="700"/>
++    </CustomLevels>
++    <Appenders>
++        <RiptideConsole name="Console">
++            <!-- ANSI is off by default on Windows, but jline handles it -->
++            <PatternLayout disableAnsi="false" pattern="${date} [%highlight{${level}}{${colours}}] %msg&#10;%ex"/>
++        </RiptideConsole>
++        <!-- proxy.log.0 is the current file, as with java.util.logging. It also matches the pattern, and Log4j only
++             leaves it alone when it deletes old files if both paths start with a directory, so keep the "./" -->
++        <RollingFile name="File" fileName="./proxy.log.0" filePattern="./proxy.log.%i">
++            <PatternLayout disableAnsi="true" charset="UTF-8" pattern="${date} [${level}] %msg&#10;%ex"/>
++            <SizeBasedTriggeringPolicy size="16 MB"/>
++            <DefaultRolloverStrategy fileIndex="min" min="1" max="7"/>
++        </RollingFile>
++        <!-- What happens if the queue is full is set in log4j2.component.properties -->
++        <Async name="Async" bufferSize="32768">
++            <AppenderRef ref="Console" level="${riptide:console-level}"/>
++            <AppenderRef ref="File" level="${riptide:file-level}"/>
++        </Async>
++    </Appenders>
++    <Loggers>
++        <Root level="${riptide:root-level}">
++            <AppenderRef ref="Async"/>
++        </Root>
++    </Loggers>
++</Configuration>
+diff --git a/pom.xml b/pom.xml
+index 2fec5b14b66eb90b0c01a132193f848b629e3953..6937242983e7cbbeb6a6f0510bf438a9dfef2af1 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -44,7 +44,7 @@
+         <module>proxy</module>
+         <module>query</module>
+         <module>serializer</module>
+-        <module>slf4j</module>
++        <!-- <module>slf4j</module> --> <!-- Riptide - use Log4j -->
+         <!-- <module>native</module> --> <!-- Riptide - use crumple -->
+         <module>nbt</module>
+     </modules>
+diff --git a/proxy/pom.xml b/proxy/pom.xml
+index 12d907092c5e05c9bbae387e8b5867aa14b5f73f..f02d080f5e6e15ae26fe9c9de2d7ea152b42f2d0 100644
+--- a/proxy/pom.xml
++++ b/proxy/pom.xml
+@@ -112,12 +112,27 @@
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
++        <!-- Riptide start - use Log4j
+         <dependency>
+             <groupId>com.mrivanplays</groupId>
+             <artifactId>riptide-slf4j</artifactId>
+             <version>${project.version}</version>
+             <scope>compile</scope>
+         </dependency>
++        -->
++        <dependency>
++            <groupId>org.apache.logging.log4j</groupId>
++            <artifactId>log4j-slf4j2-impl</artifactId>
++            <version>2.26.1</version>
++            <scope>compile</scope>
++        </dependency>
++        <dependency>
++            <groupId>org.slf4j</groupId>
++            <artifactId>slf4j-api</artifactId>
++            <version>2.0.20</version>
++            <scope>compile</scope>
++        </dependency>
++        <!-- Riptide end -->
+         <dependency>
+             <groupId>net.sf.jopt-simple</groupId>
+             <artifactId>jopt-simple</artifactId>
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
+index 18524306ca9c89895686087f1cd8a466bd19baba..2c6753c6b3dfd1e3c076d6b2fa91bd9ae914cbe2 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
+@@ -86,7 +86,6 @@ import org.jline.reader.LineReader;
+ import org.jline.reader.LineReaderBuilder;
+ import org.jline.terminal.Terminal;
+ import org.jline.terminal.TerminalBuilder;
+-import org.slf4j.jul.JDK14LoggerFactory;
+ 
+ /**
+  * Main BungeeCord proxy class.
+@@ -203,7 +202,6 @@ public class BungeeCord extends ProxyServer
+                 .build();
+ 
+         logger = new BungeeLogger( "BungeeCord", "proxy.log", consoleReader );
+-        JDK14LoggerFactory.LOGGER = logger;
+ 
+         // Before we can set the Err and Out streams to our LoggingOutputStream we also have to remove
+         // the default ConsoleHandler from the root logger, which writes to the err stream.
+@@ -495,6 +493,7 @@ public class BungeeCord extends ProxyServer
+         {
+             handler.close();
+         }
++        com.mrivanplays.riptide.log.RiptideConsoleAppender.stopLogging(); // Riptide - use Log4j, write the queued messages
+ 
+         // Unlock the thread before optionally calling system exit, which might invoke this function again.
+         // If that happens, the system will obtain the lock, and then see that isRunning == false and return without doing anything.
