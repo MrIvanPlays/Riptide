@@ -1,0 +1,185 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Sat, 2 Jan 2027 15:00:10 +0200
+Subject: [PATCH] Do not use a thread for every waiting task
+
+Every scheduled task slept on a thread of the pool of its plugin until its
+next run, so 200 repeating tasks used 200 threads, and a cancelled task kept
+its thread until the sleep was over. Wait on one thread shared by all plugins
+instead, and only use the pool to run the tasks.
+
+If a task left its thread interrupted, the sleeps failed, and it was repeated
+without any pause. An interrupted delay also ran the task early.
+
+Delayed tasks scheduled after the pool of the plugin was shut down are now
+dropped with a logged error when they are due, instead of throwing directly.
+
+diff --git a/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeScheduler.java b/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeScheduler.java
+index db811f4ee8cd9c0bf15d2da6903850cff1c0b902..4f07ecd4c352f523bcbc99ff144184ea3d57789d 100644
+--- a/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeScheduler.java
++++ b/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeScheduler.java
+@@ -23,6 +23,15 @@ public class BungeeScheduler implements TaskScheduler
+     private final AtomicInteger taskCounter = new AtomicInteger();
+     private final Int2ObjectMap<BungeeTask> tasks = Int2ObjectMaps.synchronize( new Int2ObjectOpenHashMap<>() );
+     private final Multimap<Plugin, BungeeTask> tasksByPlugin = Multimaps.synchronizedMultimap( HashMultimap.<Plugin, BungeeTask>create() );
++    // Riptide start - wait for tasks on one shared thread
++    // Not a daemon, because the plugin pool threads it creates would inherit that
++    private final java.util.concurrent.ScheduledThreadPoolExecutor timer = new java.util.concurrent.ScheduledThreadPoolExecutor( 1,
++            new com.google.common.util.concurrent.ThreadFactoryBuilder().setNameFormat( "Scheduler Timer" ).setDaemon( false ).build() );
++
++    {
++        timer.setRemoveOnCancelPolicy( true );
++    }
++    // Riptide end
+     //
+     private final Unsafe unsafe = new Unsafe()
+     {
+@@ -43,6 +52,23 @@ public class BungeeScheduler implements TaskScheduler
+         task.cancel();
+     }
+ 
++    // Riptide start - wait for tasks on one shared thread
++    java.util.concurrent.Future<?> executeLater(BungeeTask task, long millis)
++    {
++        return timer.schedule( () ->
++        {
++            try
++            {
++                task.getOwner().getExecutorService().execute( task );
++            } catch ( Throwable t )
++            {
++                task.cancel();
++                net.md_5.bungee.api.ProxyServer.getInstance().getLogger().log( java.util.logging.Level.SEVERE, "Task " + task + " could not be executed", t );
++            }
++        }, millis, TimeUnit.MILLISECONDS );
++    }
++    // Riptide end
++
+     void cancel0(BungeeTask task)
+     {
+         synchronized ( lock )
+@@ -101,7 +127,16 @@ public class BungeeScheduler implements TaskScheduler
+             tasksByPlugin.put( owner, prepared );
+         }
+ 
+-        owner.getExecutorService().execute( prepared );
++        // Riptide start - wait for tasks on one shared thread
++        ExecutorService service = owner.getExecutorService(); // always create the pool here, its creation is not thread safe
++        if ( prepared.getDelay() > 0 )
++        {
++            prepared.executeLater( prepared.getDelay() );
++        } else
++        {
++            service.execute( prepared );
++        }
++        // Riptide end
+         return prepared;
+     }
+ 
+diff --git a/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeTask.java b/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeTask.java
+index 38b75b51b9ccae684b944f2c71628575dfdbe063..8c5db7602ca754354195b582f8a1917b2f388a54 100644
+--- a/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeTask.java
++++ b/proxy/src/main/java/net/md_5/bungee/scheduler/BungeeTask.java
+@@ -20,6 +20,14 @@ public class BungeeTask implements Runnable, ScheduledTask
+     private final long delay;
+     private final long period;
+     private final AtomicBoolean running = new AtomicBoolean( true );
++    // Riptide start - wait for tasks on one shared thread
++    // Guarded by running. Excluded because the hash code must not change while the task is in the maps of the scheduler
++    @lombok.Getter(lombok.AccessLevel.NONE)
++    @lombok.Setter(lombok.AccessLevel.NONE)
++    @lombok.EqualsAndHashCode.Exclude
++    @lombok.ToString.Exclude
++    private java.util.concurrent.Future<?> nextRun;
++    // Riptide end
+ 
+     public BungeeTask(BungeeScheduler sched, int id, Plugin owner, Runnable task, long delay, long period, TimeUnit unit)
+     {
+@@ -38,49 +46,57 @@ public class BungeeTask implements Runnable, ScheduledTask
+ 
+         if ( wasRunning )
+         {
++            // Riptide start - wait for tasks on one shared thread
++            synchronized ( running )
++            {
++                if ( nextRun != null )
++                {
++                    nextRun.cancel( false );
++                }
++            }
++            // Riptide end
+             sched.cancel0( this );
+         }
+     }
+ 
+-    @Override
+-    public void run()
++    // Riptide start - wait for tasks on one shared thread
++    void executeLater(long millis)
+     {
+-        if ( delay > 0 )
++        synchronized ( running )
+         {
+-            try
+-            {
+-                Thread.sleep( delay );
+-            } catch ( InterruptedException ex )
++            if ( running.get() )
+             {
+-                Thread.currentThread().interrupt();
++                nextRun = sched.executeLater( this, millis );
+             }
+         }
++    }
++    // Riptide end
+ 
+-        while ( running.get() )
++    @Override
++    public void run()
++    {
++        // Riptide start - wait for tasks on one shared thread
++        if ( !running.get() )
+         {
+-            try
+-            {
+-                task.run();
+-            } catch ( Throwable t )
+-            {
+-                ProxyServer.getInstance().getLogger().log( Level.SEVERE, "Task " + this + " encountered an exception", t );
+-            }
+-
+-            // If we have a period of 0 or less, only run once
+-            if ( period <= 0 )
+-            {
+-                break;
+-            }
++            return;
++        }
+ 
+-            try
+-            {
+-                Thread.sleep( period );
+-            } catch ( InterruptedException ex )
+-            {
+-                Thread.currentThread().interrupt();
+-            }
++        try
++        {
++            task.run();
++        } catch ( Throwable t )
++        {
++            ProxyServer.getInstance().getLogger().log( Level.SEVERE, "Task " + this + " encountered an exception", t );
+         }
+ 
+-        cancel();
++        // If we have a period of 0 or less, only run once
++        if ( period > 0 )
++        {
++            executeLater( period );
++        } else
++        {
++            cancel();
++        }
++        // Riptide end
+     }
+ }
