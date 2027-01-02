@@ -4,45 +4,16 @@ Date: Fri, 1 Jan 2027 20:07:41 +0200
 Subject: [PATCH] Fix data being lost or sent to the wrong server during a
  switch
 
-ServerInfo#sendData used the connection of the first listed player. While a
-player switches, the old server still lists them, for example during
-ServerSwitchEvent, so the data went to the new server instead. Only use
-players who are on that server, and queue the data if there is none.
+While a player switched, the old server still listed them until its
+connection was closed, for example during ServerSwitchEvent. As
+ServerInfo#sendData uses the connection of a listed player, the data went to
+the new server instead. Only list players on the server they are on.
 
 With 1.20.2+ data on the BungeeCord channel was also sent while the server
 was still configuring the player, where plugins usually do not see it, so it
 was lost. Hold it back until the login. Other channels can be meant for the
 configuration, and replies can be awaited there, so still send both at once.
 
-diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java b/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
-index 7700f1d6ca6bd712dea9caebc6738c510b16fab6..73c3ef8d19c68ba020b7f6bf7b99d151251c0ed8 100644
---- a/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
-+++ b/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
-@@ -109,11 +109,22 @@ public class BungeeServerInfo implements ServerInfo
-         Preconditions.checkNotNull( channel, "channel" );
-         Preconditions.checkNotNull( data, "data" );
- 
--        Server server;
-+        // Riptide start - fix data being sent to the wrong server while a player switches
-+        Server server = null;
-         synchronized ( players )
-         {
--            server = ( players.isEmpty() ) ? null : players.iterator().next().getServer();
-+            for ( ProxiedPlayer player : players )
-+            {
-+                // a player who is switching can be listed here while on another server
-+                Server current = player.getServer();
-+                if ( current != null && current.getInfo() == this )
-+                {
-+                    server = current;
-+                    break;
-+                }
-+            }
-         }
-+        // Riptide end
- 
-         if ( server != null )
-         {
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
 index bcd9f079d3ce3dc0c497f195424596f6719368ea..b51ee56c93b8222fab19b3549db32a05acea70d1 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
@@ -106,7 +77,7 @@ index bcd9f079d3ce3dc0c497f195424596f6719368ea..b51ee56c93b8222fab19b3549db32a05
      public void disconnect(String reason)
      {
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-index 04d6f69b4bf8ab443a07870ab6c319a08e094ce5..17ff3c1dd47c9deda57dcc6e2c1a285de622d033 100644
+index 04d6f69b4bf8ab443a07870ab6c319a08e094ce5..789408ef65c1c2911111e6bc57d8442c7fa0ab0f 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 +++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 @@ -313,6 +313,7 @@ public class ServerConnector extends PacketHandler
@@ -117,11 +88,52 @@ index 04d6f69b4bf8ab443a07870ab6c319a08e094ce5..17ff3c1dd47c9deda57dcc6e2c1a285d
  
          Set<String> registeredChannels = user.getPendingConnection().getRegisteredChannels();
          if ( !registeredChannels.isEmpty() )
+@@ -510,15 +511,21 @@ public class ServerConnector extends PacketHandler
+             user.getServer().disconnect( "Quitting" );
+         }
+ 
+-        // Add to new server
+-        // TODO: Move this to the connected() method of DownstreamBridge
+-        target.addPlayer( user );
+         user.getPendingConnects().remove( target );
+         // Riptide - handle servers lost during configuration, the queue is reset in handleLogin
+         user.setDimensionChange( false );
+ 
+-        ServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
++        // Riptide start - only list players on the server they are on, the order matters for that
++        BungeeServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
++        if ( from != null )
++        {
++            from.removePlayer( user );
++        }
+         user.setServer( server );
++        // Add to new server
++        // TODO: Move this to the connected() method of DownstreamBridge
++        target.addPlayer( user );
++        // Riptide end
+         // Riptide start - resource pack api
+         // the previous server is gone, so are the resource packs it queued, and we did not send yet
+         user.getResourcePackHandler().dropUnsentServerPacks( server );
 diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
-index d5e9dc354f7dcbce9d5aefe4ebe90b455f34b968..089e566b356f4862f39eb9573f0f2143a1d02a57 100644
+index d5e9dc354f7dcbce9d5aefe4ebe90b455f34b968..6e1c072406a618919705d07e4af0fdd35c9cce3b 100644
 --- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
 +++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
-@@ -671,7 +671,8 @@ public class DownstreamBridge extends PacketHandler
+@@ -123,7 +123,13 @@ public class DownstreamBridge extends PacketHandler
+     public void disconnected(ChannelWrapper channel) throws Exception
+     {
+         // We lost connection to the server
+-        server.getInfo().removePlayer( con );
++        // Riptide start - only list players on the server they are on
++        if ( con.getServer() == server )
++        {
++            // otherwise already removed by the switch, and the player could be back on it
++            server.getInfo().removePlayer( con );
++        }
++        // Riptide end
+         if ( bungee.getReconnectHandler() != null )
+         {
+             bungee.getReconnectHandler().setServer( con );
+@@ -671,7 +677,8 @@ public class DownstreamBridge extends PacketHandler
                  byte[] b = out.toByteArray();
                  if ( b.length != 0 )
                  {
