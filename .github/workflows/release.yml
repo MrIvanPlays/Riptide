@@ -3,7 +3,8 @@ name: Release
 on:
   schedule:
     # Saturdays; skipped when nothing changed since the last release
-    - cron: '0 6 * * 6'
+    # Not on the full hour, GitHub delays or drops more runs then
+    - cron: '17 6 * * 6'
   # Manual runs always build and release
   workflow_dispatch:
 

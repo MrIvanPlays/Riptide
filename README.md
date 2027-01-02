@@ -64,7 +64,7 @@ If a later patch conflicts with the edit, fix the files and run `finishEdit` aga
 
 ## Releases
 
-The [Release workflow](.github/workflows/release.yml) runs every Saturday at 06:00 UTC and publishes `Riptide.jar` if there are new commits since the last release.
+The [Release workflow](.github/workflows/release.yml) runs every Saturday at 06:17 UTC and publishes `Riptide.jar` if there are new commits since the last release.
 
 Builds are numbered from the previous `build/b<number>` tag, and the number is the last part of the proxy's version. Local builds show `unknown` unless you pass `-PbuildNumber=<number>` to `buildProxy`.
 
