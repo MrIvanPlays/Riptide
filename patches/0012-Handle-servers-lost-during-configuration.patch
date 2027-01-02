@@ -372,10 +372,10 @@ index 59a6250850996ea62f5abf3b549860cbb9a5738c..bcd9f079d3ce3dc0c497f195424596f6
      private final Unsafe unsafe = new Unsafe()
      {
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640a804d886 100644
+index 60d0a6e2aef8197abec5de179a9a76b3b2c3d3fd..04d6f69b4bf8ab443a07870ab6c319a08e094ce5 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 +++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-@@ -267,6 +267,8 @@ public class ServerConnector extends PacketHandler
+@@ -284,6 +284,8 @@ public class ServerConnector extends PacketHandler
  
      public static void handleLogin(ProxyServer bungee, ChannelWrapper ch, UserConnection user, BungeeServerInfo target, ForgeServerHandler handshakeHandler, ServerConnection server, Login login) throws Exception
      {
@@ -384,7 +384,7 @@ index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640
          ServerConnectedEvent event = new ServerConnectedEvent( user, server );
          bungee.getPluginManager().callEvent( event );
  
-@@ -428,10 +430,27 @@ public class ServerConnector extends PacketHandler
+@@ -445,10 +447,27 @@ public class ServerConnector extends PacketHandler
              return;
          }
  
@@ -412,7 +412,7 @@ index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640
                  if ( user.getCh().getEncodeProtocol() != Protocol.CONFIGURATION )
                  {
                      if ( user.isBundling() )
-@@ -439,7 +458,12 @@ public class ServerConnector extends PacketHandler
+@@ -456,7 +475,12 @@ public class ServerConnector extends PacketHandler
                          user.toggleBundling();
                          user.unsafe().sendPacket( new BundleDelimiter() );
                      }
@@ -426,7 +426,7 @@ index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640
                  }
              } else
              {
-@@ -460,6 +484,12 @@ public class ServerConnector extends PacketHandler
+@@ -477,6 +501,12 @@ public class ServerConnector extends PacketHandler
          // Remove from old servers
          if ( user.getServer() != null )
          {
@@ -439,7 +439,7 @@ index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640
              user.getServer().disconnect( "Quitting" );
          }
  
-@@ -467,7 +497,7 @@ public class ServerConnector extends PacketHandler
+@@ -484,7 +514,7 @@ public class ServerConnector extends PacketHandler
          // TODO: Move this to the connected() method of DownstreamBridge
          target.addPlayer( user );
          user.getPendingConnects().remove( target );
@@ -448,7 +448,7 @@ index 10fc297d78f1c7b3dcd73ce9af3c2c15528ccb62..f456c1414133f3fc0a31fe3878c28640
          user.setDimensionChange( false );
  
          ServerInfo from = ( user.getServer() == null ) ? null : user.getServer().getInfo();
-@@ -487,6 +517,13 @@ public class ServerConnector extends PacketHandler
+@@ -504,6 +534,13 @@ public class ServerConnector extends PacketHandler
  
          thisState = State.FINISHED;
  

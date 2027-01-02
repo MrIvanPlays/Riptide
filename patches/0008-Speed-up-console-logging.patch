@@ -1,16 +1,13 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Outfluencer <git@outfluencer.dev>
 Date: Fri, 1 Jan 2027 13:36:22 +0200
-Subject: [PATCH] Speed up console logging and fix wrong timestamps
-
-ConciseFormatter shared one SimpleDateFormat between all threads, which is
-not thread-safe, so a console line could be printed with the time of
-another line. Use the immutable DateTimeFormatter instead.
+Subject: [PATCH] Speed up console logging
 
 ColouredWriter ran 22 regex replacements over every line. Go through the
 line once and look up the ANSI sequence of each colour code in a table.
 
-Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/4075
+Upstream PR: https://github.com/SpigotMC/BungeeCord/pull/4075 (merged
+without this part)
 
 diff --git a/log/src/main/java/net/md_5/bungee/log/ColouredWriter.java b/log/src/main/java/net/md_5/bungee/log/ColouredWriter.java
 index dcb3e504c25684974a27a1b924938a61aff9e0fc..8f2142d2e5519c81576fab407d268a871ffa0c55 100644
@@ -125,34 +122,3 @@ index dcb3e504c25684974a27a1b924938a61aff9e0fc..8f2142d2e5519c81576fab407d268a87
      }
  
      @Override
-diff --git a/log/src/main/java/net/md_5/bungee/log/ConciseFormatter.java b/log/src/main/java/net/md_5/bungee/log/ConciseFormatter.java
-index 85d4ec85aebe73b1d6c81d4c778d5f7572d6255c..618c33ea6d59c3749fafdd75adf5644a4112263a 100644
---- a/log/src/main/java/net/md_5/bungee/log/ConciseFormatter.java
-+++ b/log/src/main/java/net/md_5/bungee/log/ConciseFormatter.java
-@@ -2,8 +2,6 @@ package net.md_5.bungee.log;
- 
- import java.io.PrintWriter;
- import java.io.StringWriter;
--import java.text.DateFormat;
--import java.text.SimpleDateFormat;
- import java.util.logging.Formatter;
- import java.util.logging.Level;
- import java.util.logging.LogRecord;
-@@ -14,7 +12,7 @@ import net.md_5.bungee.api.ChatColor;
- public class ConciseFormatter extends Formatter
- {
- 
--    private final DateFormat date = new SimpleDateFormat( System.getProperty( "net.md_5.bungee.log-date-format", "HH:mm:ss" ) );
-+    private final java.time.format.DateTimeFormatter date = java.time.format.DateTimeFormatter.ofPattern( System.getProperty( "net.md_5.bungee.log-date-format", "HH:mm:ss" ) ).withZone( java.time.ZoneId.systemDefault() ); // Riptide - fix wrong timestamps, SimpleDateFormat is not thread-safe
-     private final boolean coloured;
- 
-     @Override
-@@ -22,7 +20,7 @@ public class ConciseFormatter extends Formatter
-     {
-         StringBuilder formatted = new StringBuilder();
- 
--        formatted.append( date.format( record.getMillis() ) );
-+        date.formatTo( record.getInstant(), formatted ); // Riptide - fix wrong timestamps
-         formatted.append( " [" );
-         appendLevel( formatted, record.getLevel() );
-         formatted.append( "] " );

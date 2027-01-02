@@ -5,7 +5,7 @@ Subject: [PATCH] Use crumple for compression and encryption
 
 
 diff --git a/pom.xml b/pom.xml
-index 3c2cd1b8618beab235503b9abca1ebd1a8b725c6..bbbdbb2bdc4b00a65584a54cdd4c3480f5a59881 100644
+index ab0bf0a0dafd02dd2cabfe746de9fe8540211247..2fec5b14b66eb90b0c01a132193f848b629e3953 100644
 --- a/pom.xml
 +++ b/pom.xml
 @@ -45,7 +45,7 @@
@@ -395,7 +395,7 @@ index 0000000000000000000000000000000000000000..5ff225afd69f7790de70c9ca471efd78
 +    }
 +}
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-index 96e17fda33492a1f92c67daadf0c236690c31b61..59904c9e1f86d9e99d263a0b45df69c190ae6b4a 100644
+index aad32d1341acc3f36ac43a771cef5a7830acc8d8..18524306ca9c89895686087f1cd8a466bd19baba 100644
 --- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 +++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 @@ -70,7 +70,6 @@ import net.md_5.bungee.command.ConsoleCommandSender;

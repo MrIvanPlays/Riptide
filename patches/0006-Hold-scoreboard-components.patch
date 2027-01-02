@@ -299,7 +299,7 @@ index 2d94c1e26c7321fbd288c57f8130cf848f684fdb..d940f8d29e898377f81fc56d768cfaaa
      private Either<String, NameTagVisibility> nameTagVisibility;
      private Either<String, CollisionRule> collisionRule;
 diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
-index f08b454c1f4a42553c86ae84bfa1b490da9367e0..fdb34a726f427bbf28fb67da51b109224a20a248 100644
+index 3a847f4f9382e6ea84d02fe32a9955fa60c0f1ed..f575b3f3757bd7f4ac82f068ac025c9420ec55e6 100644
 --- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 +++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
 @@ -61,7 +61,6 @@ import net.md_5.bungee.protocol.packet.ScoreboardScoreReset;
@@ -310,7 +310,7 @@ index f08b454c1f4a42553c86ae84bfa1b490da9367e0..fdb34a726f427bbf28fb67da51b10922
  import net.md_5.bungee.util.AddressUtil;
  import net.md_5.bungee.util.BufUtil;
  import net.md_5.bungee.util.QuietException;
-@@ -356,7 +355,7 @@ public class ServerConnector extends PacketHandler
+@@ -373,7 +372,7 @@ public class ServerConnector extends PacketHandler
              {
                  user.unsafe().sendPacket( new ScoreboardObjective(
                          objective.getName(),

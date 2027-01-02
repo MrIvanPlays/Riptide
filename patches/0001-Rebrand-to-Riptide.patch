@@ -668,7 +668,7 @@ index afb805d1ee73677c60462135b4e7317cd4e8a65f..00dc7338f52af43420cb327e0e496b54
      <licenses>
          <license>
 diff --git a/pom.xml b/pom.xml
-index 834596c1e2d24e048c65b57232d29dd027956091..3c2cd1b8618beab235503b9abca1ebd1a8b725c6 100644
+index f1605755aa525bdbfbc399fa483786fd924497da..ab0bf0a0dafd02dd2cabfe746de9fe8540211247 100644
 --- a/pom.xml
 +++ b/pom.xml
 @@ -3,12 +3,12 @@
@@ -825,7 +825,7 @@ index 9fe6f3b88f9429140686f029ab270137d0bda2b7..2769d8b4e66a9252fa16b309a6862bd4
              <scope>runtime</scope>
          </dependency>
 diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
-index efcf21f41894abc24003474696f299f7b398b9ec..96e17fda33492a1f92c67daadf0c236690c31b61 100644
+index 2c33006e689c37082187ab47d6f6fc631b8def0a..aad32d1341acc3f36ac43a771cef5a7830acc8d8 100644
 --- a/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 +++ b/proxy/src/main/java/net/md_5/bungee/BungeeCord.java
 @@ -183,7 +183,7 @@ public class BungeeCord extends ProxyServer
