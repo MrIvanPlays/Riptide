@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ivan Pekov <theipproductionstutorials@gmail.com>
+Date: Fri, 1 Jan 2027 20:07:41 +0200
+Subject: [PATCH] Fix data being lost or sent to the wrong server during a
+ switch
+
+ServerInfo#sendData used the connection of the first listed player. While a
+player switches, the old server still lists them, for example during
+ServerSwitchEvent, so the data went to the new server instead. Only use
+players who are on that server, and queue the data if there is none.
+
+With 1.20.2+ data on the BungeeCord channel was also sent while the server
+was still configuring the player, where plugins usually do not see it, so it
+was lost. Hold it back until the login. Other channels can be meant for the
+configuration, and replies can be awaited there, so still send both at once.
+
+diff --git a/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java b/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
+index 7700f1d6ca6bd712dea9caebc6738c510b16fab6..73c3ef8d19c68ba020b7f6bf7b99d151251c0ed8 100644
+--- a/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
++++ b/proxy/src/main/java/net/md_5/bungee/BungeeServerInfo.java
+@@ -109,11 +109,22 @@ public class BungeeServerInfo implements ServerInfo
+         Preconditions.checkNotNull( channel, "channel" );
+         Preconditions.checkNotNull( data, "data" );
+ 
+-        Server server;
++        // Riptide start - fix data being sent to the wrong server while a player switches
++        Server server = null;
+         synchronized ( players )
+         {
+-            server = ( players.isEmpty() ) ? null : players.iterator().next().getServer();
++            for ( ProxiedPlayer player : players )
++            {
++                // a player who is switching can be listed here while on another server
++                Server current = player.getServer();
++                if ( current != null && current.getInfo() == this )
++                {
++                    server = current;
++                    break;
++                }
++            }
+         }
++        // Riptide end
+ 
+         if ( server != null )
+         {
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
+index bcd9f079d3ce3dc0c497f195424596f6719368ea..b51ee56c93b8222fab19b3549db32a05acea70d1 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnection.java
+@@ -33,6 +33,7 @@ public class ServerConnection implements Server
+     @Getter
+     private final Queue<KeepAliveData> keepAlives = new ArrayDeque<>();
+     private final Queue<DefinedPacket> packetQueue = new ArrayDeque<>();
++    private final Queue<DefinedPacket> loginQueue = new ArrayDeque<>(); // Riptide - fix data being lost during the configuration
+     @Getter
+     @Setter
+     private boolean firstLogin;
+@@ -112,9 +113,48 @@ public class ServerConnection implements Server
+     @Override
+     public void sendData(String channel, byte[] data)
+     {
+-        sendPacketQueued( new PluginMessage( channel, data, forgeServer ) );
++        // Riptide start - fix data being lost during the configuration
++        PluginMessage message = new PluginMessage( channel, data, forgeServer );
++        if ( !channel.equals( PluginMessage.BUNGEE_CHANNEL_LEGACY ) )
++        {
++            // other channels can be meant for the configuration
++            sendPacketQueued( message );
++            return;
++        }
++
++        ch.scheduleIfNecessary( () ->
++        {
++            if ( ch.isClosed() )
++            {
++                return;
++            }
++            // keep the order if there are older ones
++            if ( ch.getEncodeProtocol() == Protocol.GAME && loginQueue.isEmpty() )
++            {
++                unsafe().sendPacket( message );
++            } else
++            {
++                Preconditions.checkState( loginQueue.size() <= 4096, "too many queued packets" );
++                loginQueue.add( message );
++            }
++        } );
++        // Riptide end
+     }
+ 
++    // Riptide start - fix data being lost during the configuration
++    /**
++     * Sends the data held back until the player is in game on the server.
++     */
++    public void sendLoginQueue()
++    {
++        DefinedPacket packet;
++        while ( ( packet = loginQueue.poll() ) != null )
++        {
++            unsafe().sendPacket( packet );
++        }
++    }
++    // Riptide end
++
+     @Override
+     public void disconnect(String reason)
+     {
+diff --git a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+index 04d6f69b4bf8ab443a07870ab6c319a08e094ce5..17ff3c1dd47c9deda57dcc6e2c1a285de622d033 100644
+--- a/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
++++ b/proxy/src/main/java/net/md_5/bungee/ServerConnector.java
+@@ -313,6 +313,7 @@ public class ServerConnector extends PacketHandler
+                 ch.write( packetQueue.poll() );
+             }
+         }
++        server.sendLoginQueue(); // Riptide - fix data being lost during the configuration
+ 
+         Set<String> registeredChannels = user.getPendingConnection().getRegisteredChannels();
+         if ( !registeredChannels.isEmpty() )
+diff --git a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+index d5e9dc354f7dcbce9d5aefe4ebe90b455f34b968..089e566b356f4862f39eb9573f0f2143a1d02a57 100644
+--- a/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
++++ b/proxy/src/main/java/net/md_5/bungee/connection/DownstreamBridge.java
+@@ -671,7 +671,8 @@ public class DownstreamBridge extends PacketHandler
+                 byte[] b = out.toByteArray();
+                 if ( b.length != 0 )
+                 {
+-                    server.sendData( PluginMessage.BUNGEE_CHANNEL_LEGACY, b );
++                    // Riptide - not with sendData, the server can ask during the configuration and wait for the reply
++                    server.sendPacketQueued( new PluginMessage( PluginMessage.BUNGEE_CHANNEL_LEGACY, b, server.isForgeServer() ) );
+                 }
+             }
+ 
